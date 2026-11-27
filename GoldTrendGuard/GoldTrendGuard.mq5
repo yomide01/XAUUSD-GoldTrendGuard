@@ -67,6 +67,12 @@ input bool             InpFridayFilter    = true;       // Friday Filter
 input int              InpFridayCutHour   = 19;         // Friday Close Hour
 input int              InpSlippagePts     = 30;         // Max Slippage (Points)
 
+input group "News Filter"
+input bool             InpNewsFilter      = true;       // News Filter
+input int              InpNewsBefore      = 30;         // Minutes Before
+input int              InpNewsAfter       = 30;         // Minutes After
+input string           InpNewsCurrency    = "USD";      // News Currency
+
 input group "Dashboard"
 input bool             InpShowPanel       = true;       // Show Dashboard
 input int              InpPanelX          = 12;         // Position X
@@ -92,6 +98,12 @@ uint           g_dashLastMs    = 0;
 double         g_dashAtr       = 0.0;
 int            g_dashRegime    = 0;
 long           g_chartFg       = 0;
+
+//--- news filter state (high-impact events from the MT5 economic calendar)
+datetime       g_newsTimes[];
+string         g_newsNames[];
+datetime       g_newsLoaded    = 0;
+bool           g_newsOk        = false;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -342,6 +354,13 @@ void CheckEntry(double atr, int regime)
    bool shortSig = regime < 0 && c1 < ll1 && c2 >= ll2;
    if(!longSig && !shortSig) return;
 
+   string newsName;
+   if(NewsBlocked(newsName))
+     {
+      PrintFormat("%s signal skipped: inside news window (%s)", longSig ? "BUY" : "SELL", newsName);
+      return;
+     }
+
    ENUM_ORDER_TYPE type = longSig ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
    double price = longSig ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double riskDist = atr * InpSLATR;
@@ -523,12 +542,90 @@ double NormPrice(double p)
 string RiskKey(ulong posId) { return StringFormat("GTG_%I64u_%I64u_R", InpMagic, posId); }
 
 //+------------------------------------------------------------------+
+//| News filter: blocks NEW entries around high-impact events.        |
+//| The MT5 economic calendar is not available in the Strategy        |
+//| Tester, so the filter only works on demo/live accounts.           |
+//+------------------------------------------------------------------+
+bool NewsActive() { return InpNewsFilter && !MQLInfoInteger(MQL_TESTER); }
+
+void NewsRefresh()
+  {
+   if(!NewsActive()) return;
+   datetime now = TimeTradeServer();
+   if(g_newsLoaded > 0 && now - g_newsLoaded < 300) return;   // reload every 5 minutes
+   g_newsLoaded = now;
+
+   MqlCalendarValue vals[];
+   ResetLastError();
+   if(!CalendarValueHistory(vals, now - 86400, now + 7 * 86400, NULL, InpNewsCurrency))
+     {
+      if(g_newsOk || ArraySize(g_newsTimes) == 0)
+         PrintFormat("News filter: calendar unavailable (error %d) - entries are NOT news-filtered", GetLastError());
+      g_newsOk = false;
+      return;
+     }
+   ArrayResize(g_newsTimes, 0);
+   ArrayResize(g_newsNames, 0);
+   for(int i = 0; i < ArraySize(vals); i++)
+     {
+      MqlCalendarEvent ev;
+      if(!CalendarEventById(vals[i].event_id, ev)) continue;
+      if(ev.importance != CALENDAR_IMPORTANCE_HIGH) continue;
+      int k = ArraySize(g_newsTimes);
+      ArrayResize(g_newsTimes, k + 1);
+      ArrayResize(g_newsNames, k + 1);
+      g_newsTimes[k] = vals[i].time;
+      g_newsNames[k] = ev.name;
+     }
+   g_newsOk = true;
+  }
+
+// true when "now" is inside [event - before, event + after] of any high-impact event
+bool NewsBlocked(string &name)
+  {
+   name = "";
+   if(!NewsActive()) return false;
+   NewsRefresh();
+   if(!g_newsOk) return false;
+   datetime now = TimeTradeServer();
+   for(int i = 0; i < ArraySize(g_newsTimes); i++)
+      if(now >= g_newsTimes[i] - InpNewsBefore * 60 && now <= g_newsTimes[i] + InpNewsAfter * 60)
+        { name = g_newsNames[i]; return true; }
+   return false;
+  }
+
+// next upcoming high-impact event; false if none loaded
+bool NewsNext(datetime &t, string &name)
+  {
+   t = 0; name = "";
+   datetime now = TimeTradeServer();
+   for(int i = 0; i < ArraySize(g_newsTimes); i++)
+      if(g_newsTimes[i] > now && (t == 0 || g_newsTimes[i] < t))
+        { t = g_newsTimes[i]; name = g_newsNames[i]; }
+   return t > 0;
+  }
+
+string ShortText(string s, int maxLen)
+  {
+   return StringLen(s) <= maxLen ? s : StringSubstr(s, 0, maxLen - 2) + "..";
+  }
+
+string FmtCountdown(int secs)
+  {
+   if(secs < 0) secs = 0;
+   int d = secs / 86400, h = (secs % 86400) / 3600, m = (secs % 3600) / 60;
+   if(d > 0) return StringFormat("%dd %dh", d, h);
+   if(h > 0) return StringFormat("%dh %02dm", h, m);
+   return StringFormat("%dm", m);
+  }
+
+//+------------------------------------------------------------------+
 //| On-chart dashboard (display only - never affects trading logic)  |
 //+------------------------------------------------------------------+
 #define D_W        300
 #define D_PAD      14
 #define D_ROW      19
-#define D_H_FULL   501   // expanded panel height (header 54 + sections 114+95+106+106 + footer 26)
+#define D_H_FULL   520   // expanded panel height (header 54 + sections 114+95+125+106 + footer 26)
 #define C_BG       C'16,20,27'
 #define C_HEAD     C'23,28,37'
 #define C_LINE     C'40,47,60'
@@ -665,11 +762,14 @@ void DashUpdate(bool force)
    bool algoOff = !MQLInfoInteger(MQL_TESTER) &&
                   (!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED));
    int  nPos = CountPositions();
+   string newsNow;
+   bool newsBlock = NewsBlocked(newsNow);
    string st; color sc;
    if(halted)               { st = "HALTED";   sc = C_RED;   }
    else if(g_dayBlocked)    { st = "PAUSED";   sc = C_AMBER; }
    else if(algoOff)         { st = "ALGO OFF"; sc = C_AMBER; }
    else if(nPos > 0)        { st = "IN TRADE"; sc = C_GOLD;  }
+   else if(newsBlock)       { st = "NEWS";     sc = C_AMBER; }
    else if(!EntryWindowOpen()) { st = "STANDBY"; sc = C_MUTED; }
    else                     { st = "ACTIVE";   sc = C_GREEN; }
 
@@ -722,7 +822,16 @@ void DashUpdate(bool force)
    DRow("spr", x, y, "Spread", StringFormat("%d pts", (int)spr),
         (InpMaxSpreadPts > 0 && spr > InpMaxSpreadPts) ? C_RED : C_TEXT);              y += D_ROW;
    bool open = EntryWindowOpen();
-   DRow("ses", x, y, "Session", open ? "OPEN" : "CLOSED", open ? C_GREEN : C_MUTED);  y += D_ROW + 6;
+   DRow("ses", x, y, "Session", open ? "OPEN" : "CLOSED", open ? C_GREEN : C_MUTED);  y += D_ROW;
+   string newsTxt; color newsC;
+   datetime nt; string nn;
+   if(!InpNewsFilter)                       { newsTxt = "OFF";            newsC = C_MUTED; }
+   else if(MQLInfoInteger(MQL_TESTER))      { newsTxt = "N/A IN TESTER";  newsC = C_MUTED; }
+   else if(!g_newsOk)                       { newsTxt = "NO DATA";        newsC = C_AMBER; }
+   else if(newsBlock)                       { newsTxt = "BLOCKED  " + ShortText(newsNow, 16); newsC = C_AMBER; }
+   else if(NewsNext(nt, nn))                { newsTxt = ShortText(nn, 16) + "  in " + FmtCountdown((int)(nt - TimeTradeServer())); newsC = C_TEXT; }
+   else                                     { newsTxt = "NONE (7 DAYS)";  newsC = C_MUTED; }
+   DRow("nws", x, y, "News", newsTxt, newsC);                                          y += D_ROW + 6;
 
    //--- POSITION
    y = DSection("s4", x, y, "POSITION");

@@ -14,6 +14,10 @@
   - A 2% daily loss stops trading and closes positions for the rest of the day.
   - A 15% drop from the equity peak closes everything and halts the EA.
   - Entries are blocked when the spread is wide, outside 01:00–22:00 server time, and late on Friday.
+- **News filter:** no new entries from 30 minutes before to 30 minutes after a **high-impact USD event** in the MT5 economic calendar (NFP, CPI, FOMC, etc.).
+  - Open trades are left alone; their stops still protect them.
+  - The calendar isn't available in the Strategy Tester, so the filter only works on demo/live accounts. Backtest results are unchanged by it.
+  - If the calendar can't load, entries continue unfiltered, and the dashboard shows **NO DATA**.
 - **No grid, no martingale, no averaging down.** Every position has a server-side stop loss.
 
 ## Why this design
