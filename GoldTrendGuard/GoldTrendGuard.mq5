@@ -91,6 +91,7 @@ bool           g_dashCollapsed = false;
 uint           g_dashLastMs    = 0;
 double         g_dashAtr       = 0.0;
 int            g_dashRegime    = 0;
+long           g_chartFg       = 0;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -106,6 +107,7 @@ int OnInit()
    if(StringFind(s, "XAU") < 0 && StringFind(s, "GOLD") < 0)
       Print("WARNING: GoldTrendGuard is designed for XAUUSD/GOLD, attached to ", _Symbol);
 
+   TesterHideIndicators(true);   // keep the visual tester chart clean for the dashboard
    g_hATR = iATR(_Symbol, InpSignalTF, InpATRPeriod);
    if(g_hATR == INVALID_HANDLE) { Print("iATR failed: ", GetLastError()); return INIT_FAILED; }
    if(InpRegimeMA > 0)
@@ -135,7 +137,13 @@ int OnInit()
 
    g_dashOn = InpShowPanel && !MQLInfoInteger(MQL_OPTIMIZATION) &&
               !(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_VISUAL_MODE));
-   if(g_dashOn) { EventSetTimer(1); DashUpdate(true); }
+   if(g_dashOn)
+     {
+      g_chartFg = ChartGetInteger(0, CHART_FOREGROUND);
+      ChartSetInteger(0, CHART_FOREGROUND, false);   // keep candles behind the panel
+      EventSetTimer(1);
+      DashUpdate(true);
+     }
    return INIT_SUCCEEDED;
   }
 
@@ -145,7 +153,7 @@ void OnDeinit(const int reason)
    if(g_hATR != INVALID_HANDLE) IndicatorRelease(g_hATR);
    if(g_hMA  != INVALID_HANDLE) IndicatorRelease(g_hMA);
    EventKillTimer();
-   DashDestroy();
+   if(g_dashOn) { DashDestroy(); ChartSetInteger(0, CHART_FOREGROUND, g_chartFg); }
    Comment("");
   }
 
@@ -520,6 +528,7 @@ string RiskKey(ulong posId) { return StringFormat("GTG_%I64u_%I64u_R", InpMagic,
 #define D_W        300
 #define D_PAD      14
 #define D_ROW      19
+#define D_H_FULL   501   // expanded panel height (header 54 + sections 114+95+106+106 + footer 26)
 #define C_BG       C'16,20,27'
 #define C_HEAD     C'23,28,37'
 #define C_LINE     C'40,47,60'
@@ -665,7 +674,7 @@ void DashUpdate(bool force)
    else                     { st = "ACTIVE";   sc = C_GREEN; }
 
    //--- frame + header (created first so it is drawn underneath)
-   DRect("bg", x, y0, D_W, 44, C_BG, C_LINE);
+   DRect("bg", x, y0, D_W, g_dashCollapsed ? 44 : D_H_FULL, C_BG, C_LINE);
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
@@ -747,9 +756,6 @@ void DashUpdate(bool force)
    DRect("fl_l", x + D_PAD, y, D_W - 2 * D_PAD, 1, C_LINE, C_LINE);
    DText("ft", x + D_PAD, y + 7, StringFormat("Server %s   |   Risk %.2f%%   |   #%I64u",
          TimeToString(TimeCurrent(), TIME_DATE | TIME_MINUTES), InpRiskPct, InpMagic), C_MUTED, 7);
-   y += 26;
-
-   ObjectSetInteger(0, DP + "bg", OBJPROP_YSIZE, y - y0);   // stretch frame to content
    ChartRedraw(0);
   }
 
