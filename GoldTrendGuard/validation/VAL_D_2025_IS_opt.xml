@@ -1,0 +1,324 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+xmlns:o="urn:schemas-microsoft-com:office:office"
+xmlns:x="urn:schemas-microsoft-com:office:excel"
+xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
+xmlns:html="http://www.w3.org/TR/REC-html40">
+<DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">
+<Title>GoldTrendGuard XAUUSD,H1 2023.01.01-2024.12.31</Title>
+<Author>MetaQuotes Ltd.</Author>
+<Revision>1</Revision>
+<Created>2026-11-27T12:05:36Z</Created>
+<Company>Copyright 2000-2026, MetaQuotes Ltd.</Company>
+<Version>500</Version>
+<Build>64</Build>
+<Server>Headway-Real</Server>
+<Deposit>10000 USD</Deposit>
+<Leverage>1000</Leverage>
+<Condition>0</Condition>
+</DocumentProperties>
+<Styles>
+<Style ss:ID="ce0"><NumberFormat ss:Format="0"/></Style>
+<Style ss:ID="ce1"><NumberFormat ss:Format="0.0"/></Style>
+<Style ss:ID="ce2"><NumberFormat ss:Format="0.00"/></Style>
+<Style ss:ID="ce3"><NumberFormat ss:Format="0.000"/></Style>
+<Style ss:ID="ce4"><NumberFormat ss:Format="0.0000"/></Style>
+<Style ss:ID="ce5"><NumberFormat ss:Format="0.00000"/></Style>
+<Style ss:ID="ce6"><NumberFormat ss:Format="0.000000"/></Style>
+<Style ss:ID="ce7"><NumberFormat ss:Format="0.0000000"/></Style>
+<Style ss:ID="ce8"><NumberFormat ss:Format="0.00000000"/></Style>
+<Style ss:ID="ce11"><NumberFormat ss:Format="Fixed"/></Style>
+<Style ss:ID="ce12"><NumberFormat ss:Format="General Date"/></Style>
+<Style ss:ID="ce13"><NumberFormat ss:Format="0.00000"/></Style>
+</Styles>
+<Worksheet ss:Name="Tester Optimizator Results">
+<Table>
+<Row>
+<Cell><Data ss:Type="String">Pass</Data></Cell>
+<Cell><Data ss:Type="String">Result</Data></Cell>
+<Cell><Data ss:Type="String">Profit</Data></Cell>
+<Cell><Data ss:Type="String">Expected Payoff</Data></Cell>
+<Cell><Data ss:Type="String">Profit Factor</Data></Cell>
+<Cell><Data ss:Type="String">Recovery Factor</Data></Cell>
+<Cell><Data ss:Type="String">Sharpe Ratio</Data></Cell>
+<Cell><Data ss:Type="String">Custom</Data></Cell>
+<Cell><Data ss:Type="String">Equity DD %</Data></Cell>
+<Cell><Data ss:Type="String">Trades</Data></Cell>
+<Cell><Data ss:Type="String">InpDonchian</Data></Cell>
+<Cell><Data ss:Type="String">InpTrailATR</Data></Cell>
+<Cell><Data ss:Type="String">InpBreakevenR</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">3</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">12.86</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">924.42</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">5.850759</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.251656</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.365364</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.352873</Data></Cell>
+<Cell><Data ss:Type="Number">12.860777342819743</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">6.7030</Data></Cell>
+<Cell><Data ss:Type="Number">158</Data></Cell>
+<Cell><Data ss:Type="Number">20</Data></Cell>
+<Cell><Data ss:Type="Number">4</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">12</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">12.77</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">911.98</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">5.735723</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.255417</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.346991</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.354692</Data></Cell>
+<Cell><Data ss:Type="Number">12.773251404359781</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">6.6936</Data></Cell>
+<Cell><Data ss:Type="Number">159</Data></Cell>
+<Cell><Data ss:Type="Number">20</Data></Cell>
+<Cell><Data ss:Type="Number">4</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">9</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">6.53</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">440.99</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">2.396685</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.125841</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.693588</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.873132</Data></Cell>
+<Cell><Data ss:Type="Number">6.5258642201229948</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">6.2312</Data></Cell>
+<Cell><Data ss:Type="Number">184</Data></Cell>
+<Cell><Data ss:Type="Number">20</Data></Cell>
+<Cell><Data ss:Type="Number">3</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">5.87</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">401.74</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">2.183370</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.113438</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.631855</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.794406</Data></Cell>
+<Cell><Data ss:Type="Number">5.8748089809099318</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">6.2442</Data></Cell>
+<Cell><Data ss:Type="Number">184</Data></Cell>
+<Cell><Data ss:Type="Number">20</Data></Cell>
+<Cell><Data ss:Type="Number">3</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">6</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">4.85</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">519.86</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">3.488993</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.140268</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.629089</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.692945</Data></Cell>
+<Cell><Data ss:Type="Number">4.8462427625433193</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">8.0679</Data></Cell>
+<Cell><Data ss:Type="Number">149</Data></Cell>
+<Cell><Data ss:Type="Number">20</Data></Cell>
+<Cell><Data ss:Type="Number">5</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">15</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">3.03</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">325.46</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">2.127190</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.090326</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.403451</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.456323</Data></Cell>
+<Cell><Data ss:Type="Number">3.0294764993903729</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">7.9608</Data></Cell>
+<Cell><Data ss:Type="Number">153</Data></Cell>
+<Cell><Data ss:Type="Number">20</Data></Cell>
+<Cell><Data ss:Type="Number">5</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">13</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">2.46</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">241.43</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.962846</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.090892</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.343428</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.521115</Data></Cell>
+<Cell><Data ss:Type="Number">2.4629357238952743</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">6.8701</Data></Cell>
+<Cell><Data ss:Type="Number">123</Data></Cell>
+<Cell><Data ss:Type="Number">35</Data></Cell>
+<Cell><Data ss:Type="Number">4</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">4</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">2.36</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">259.78</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">2.129344</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.094607</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.340673</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.543137</Data></Cell>
+<Cell><Data ss:Type="Number">2.358693135020423</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">7.4624</Data></Cell>
+<Cell><Data ss:Type="Number">122</Data></Cell>
+<Cell><Data ss:Type="Number">35</Data></Cell>
+<Cell><Data ss:Type="Number">4</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">14</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">1.37</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">119.91</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.120654</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.052533</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.200609</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.303070</Data></Cell>
+<Cell><Data ss:Type="Number">1.3711431337759707</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">5.9292</Data></Cell>
+<Cell><Data ss:Type="Number">107</Data></Cell>
+<Cell><Data ss:Type="Number">50</Data></Cell>
+<Cell><Data ss:Type="Number">4</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">7</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">1.15</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">192.73</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.705575</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.068896</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.197993</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.348591</Data></Cell>
+<Cell><Data ss:Type="Number">1.1547903670819206</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">9.4814</Data></Cell>
+<Cell><Data ss:Type="Number">113</Data></Cell>
+<Cell><Data ss:Type="Number">35</Data></Cell>
+<Cell><Data ss:Type="Number">5</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">10</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">0.18</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">12.95</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.092500</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">1.004837</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.023622</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.036655</Data></Cell>
+<Cell><Data ss:Type="Number">0.18316054342457702</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">5.3338</Data></Cell>
+<Cell><Data ss:Type="Number">140</Data></Cell>
+<Cell><Data ss:Type="Number">35</Data></Cell>
+<Cell><Data ss:Type="Number">3</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">17</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">-140.89</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-1.367864</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.940194</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.169201</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.318532</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">8.2599</Data></Cell>
+<Cell><Data ss:Type="Number">103</Data></Cell>
+<Cell><Data ss:Type="Number">50</Data></Cell>
+<Cell><Data ss:Type="Number">5</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">16</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">-60.76</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.514915</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.978129</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.061628</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.116739</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">9.6658</Data></Cell>
+<Cell><Data ss:Type="Number">118</Data></Cell>
+<Cell><Data ss:Type="Number">35</Data></Cell>
+<Cell><Data ss:Type="Number">5</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">11</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">-110.44</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.897886</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.953229</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.195930</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.367595</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">5.5527</Data></Cell>
+<Cell><Data ss:Type="Number">123</Data></Cell>
+<Cell><Data ss:Type="Number">50</Data></Cell>
+<Cell><Data ss:Type="Number">3</Data></Cell>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">8</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">-34.38</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.347273</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.986021</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.039324</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.073795</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">8.6105</Data></Cell>
+<Cell><Data ss:Type="Number">99</Data></Cell>
+<Cell><Data ss:Type="Number">50</Data></Cell>
+<Cell><Data ss:Type="Number">5</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">5</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">-3.13</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.029252</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.998696</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.004380</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.007801</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">7.0884</Data></Cell>
+<Cell><Data ss:Type="Number">107</Data></Cell>
+<Cell><Data ss:Type="Number">50</Data></Cell>
+<Cell><Data ss:Type="Number">4</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">2</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">-116.65</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.948374</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.950684</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.204699</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.387512</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">5.6200</Data></Cell>
+<Cell><Data ss:Type="Number">123</Data></Cell>
+<Cell><Data ss:Type="Number">50</Data></Cell>
+<Cell><Data ss:Type="Number">3</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+<Row>
+<Cell><Data ss:Type="Number">1</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce2"><Data ss:Type="Number">-33.26</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.237571</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">0.987750</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.060670</Data></Cell>
+<Cell ss:StyleID="ce13"><Data ss:Type="Number">-0.094133</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+<Cell ss:StyleID="ce11"><Data ss:Type="Number">5.3449</Data></Cell>
+<Cell><Data ss:Type="Number">140</Data></Cell>
+<Cell><Data ss:Type="Number">35</Data></Cell>
+<Cell><Data ss:Type="Number">3</Data></Cell>
+<Cell><Data ss:Type="Number">0</Data></Cell>
+</Row>
+</Table>
+</Worksheet>
+</Workbook>

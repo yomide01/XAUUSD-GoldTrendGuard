@@ -65,6 +65,27 @@ Reading:
 - 2026's PF of 5.94 rests on just 29 trades, so treat it as luck plus a trend year, not as an expectation.
 - Expect a PF of roughly 1.1–2 in normal conditions.
 
+## Re-validation (27 Nov 2026, `validate.ps1`, outputs in `validation\`)
+OOS tests use real ticks, random delay, $10k and 0.5% risk. Settings were picked from the 18-combo grid using in-sample (IS) data only.
+
+| Test | Out-of-sample period | Params | Net | PF | RF | Eq DD | Trades | Win % |
+|---|---|---|---|---|---|---|---|---|
+| A Full period (defaults, in-sample) | 2022.01 – 2026.11 | 20/4/1 | +$4,157 | 1.58 | 5.48 | 7.26% | 342 | 41.8% |
+| B Single split (IS 2022.01–2024.06) | 2024.07 – 2026.11 | 20/3/1 | +$2,919 | 2.07 | 9.75 | 2.67% | 178 | 49.4% |
+| C Anchored WF | 2024 | 20/3/1 | +$176 | 1.10 | 0.56 | 3.10% | 98 | 39.8% |
+| C Anchored WF | 2025 | 20/4/0 | +$1,505 | 2.11 | 4.93 | 2.79% | 77 | 46.8% |
+| C Anchored WF | 2026 | 20/4/0 | +$1,467 | 6.09 | 7.72 | 1.81% | 30 | 66.7% |
+| D Rolling WF (2-yr IS) | 2024 | 20/3/1 | +$166 | 1.10 | 0.53 | 3.13% | 98 | 40.8% |
+| D Rolling WF (2-yr IS) | 2025 | 20/4/0 | +$1,493 | 2.10 | 4.87 | 2.80% | 77 | 46.8% |
+| D Rolling WF (2-yr IS) | 2026 | 20/3/1 | +$1,271 | 4.29 | 6.71 | 1.81% | 35 | 60.0% |
+
+Verdict:
+- **Every out-of-sample period was profitable**, and the chosen parameters barely changed (Donchian 20 every time).
+- The edge depends on gold trending. In the choppier 2022 – mid-2024 data, only 5 of the 18 settings were profitable, and 2024 OOS was close to break-even (PF 1.10).
+- Most of the profit comes from the 2025–26 bull run.
+- Buy-and-hold gold roughly doubled over the same period (~$1,830 → ~$3,680), with much deeper drawdowns. The EA's return is far lower because it risks only 0.5% per trade.
+- Real-tick coverage is only 70% (real ticks start 2023.06), and no gold bear market is in the data.
+
 ## Install
 1. The compiled EA is already in place at `MQL5\Experts\GoldTrendGuard\GoldTrendGuard.ex5` in the Headway data folder.
 2. In MT5, open Navigator → Expert Advisors → GoldTrendGuard and drag it onto an **XAUUSD H1** chart.
