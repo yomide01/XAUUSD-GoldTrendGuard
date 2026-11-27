@@ -22,51 +22,55 @@
 
 enum ENUM_DIR_MODE
   {
-   DIR_BOTH       = 0, // Long and short
-   DIR_LONG_ONLY  = 1, // Long only
-   DIR_SHORT_ONLY = 2  // Short only
+   DIR_BOTH       = 0, // Both
+   DIR_LONG_ONLY  = 1, // Long Only
+   DIR_SHORT_ONLY = 2  // Short Only
   };
 
-//--- inputs
-input group "=== General ==="
-input ulong            InpMagic           = 20261127;   // Magic number
-input ENUM_TIMEFRAMES  InpSignalTF        = PERIOD_H1;  // Signal timeframe
-input ENUM_DIR_MODE    InpDirection       = DIR_BOTH;   // Trade direction
-input string           InpComment         = "GTG";      // Order comment
-input bool             InpShowPanel       = true;       // Show info panel on chart
+//--- inputs (variable names unchanged so existing .set files keep working)
+input group "General"
+input ulong            InpMagic           = 20261127;   // Magic Number
+input ENUM_TIMEFRAMES  InpSignalTF        = PERIOD_H1;  // Timeframe
+input ENUM_DIR_MODE    InpDirection       = DIR_BOTH;   // Trade Direction
+input string           InpComment         = "GTG";      // Order Comment
 
-input group "=== Risk management ==="
-input double           InpRiskPct         = 0.5;        // Risk per trade (% of equity)
-input double           InpMaxLot          = 5.0;        // Hard max lot size
-input double           InpMaxMarginUse    = 30.0;       // Max % of free margin one trade may use
-input double           InpDailyLossPct    = 2.0;       // Daily loss limit % (0=off) -> flat & pause for day
-input double           InpMaxDDPct        = 15.0;       // Max drawdown % from equity peak (0=off) -> flat & halt
-input int              InpMaxTradesPerDay = 2;          // Max new entries per server day
+input group "Risk Management"
+input double           InpRiskPct         = 0.5;        // Risk Per Trade (%)
+input double           InpMaxLot          = 5.0;        // Max Lot Size
+input double           InpMaxMarginUse    = 30.0;       // Max Margin Use (%)
+input double           InpDailyLossPct    = 2.0;        // Daily Loss Limit (%)
+input double           InpMaxDDPct        = 15.0;       // Max Drawdown (%)
+input int              InpMaxTradesPerDay = 2;          // Max Trades Per Day
 
-input group "=== Regime filter (D1) ==="
-input int              InpRegimeMA        = 200;        // D1 SMA period (0=off)
-input int              InpMomentumDays    = 50;         // D1 momentum lookback days (0=off)
+input group "Trend Filter"
+input int              InpRegimeMA        = 200;        // SMA Period
+input int              InpMomentumDays    = 50;         // Momentum Period
 
-input group "=== Entry ==="
-input int              InpDonchian        = 20;     // Donchian breakout lookback (bars)
-input int              InpATRPeriod       = 14;         // ATR period (signal TF)
-input double           InpMinATRPoints    = 0;          // Min ATR in points to trade (0=off)
+input group "Entry"
+input int              InpDonchian        = 20;         // Breakout Period
+input int              InpATRPeriod       = 14;         // ATR Period
+input double           InpMinATRPoints    = 0;          // Min ATR (Points)
 
-input group "=== Exits ==="
-input double           InpSLATR           = 2.5;        // Initial stop = ATR x
-input double           InpTrailATR        = 4.0;       // Chandelier trail = ATR x (0=off)
-input double           InpBreakevenR      = 1.0;        // Move SL to breakeven at +R (0=off)
-input double           InpTPR             = 0.0;        // Fixed take profit in R (0=none, let trail run)
-input bool             InpExitOnRegimeFlip= true;       // Close when D1 regime flips against position
-input int              InpMaxHoldBars     = 600;        // Max holding bars on signal TF (0=off) ~25 trading days on H1
+input group "Exit"
+input double           InpSLATR           = 2.5;        // Stop Loss (ATR)
+input double           InpTrailATR        = 4.0;        // Trailing Stop (ATR)
+input double           InpBreakevenR      = 1.0;        // Breakeven (R)
+input double           InpTPR             = 0.0;        // Take Profit (R)
+input bool             InpExitOnRegimeFlip= true;       // Exit On Trend Reversal
+input int              InpMaxHoldBars     = 600;        // Max Hold (Bars)
 
-input group "=== Filters ==="
-input int              InpMaxSpreadPts    = 60;         // Max spread in points (0=off)
-input int              InpStartHour       = 1;          // Entries allowed from hour (server time)
-input int              InpEndHour         = 22;         // Entries allowed until hour (server time, exclusive)
-input bool             InpFridayFilter    = true;       // Block new entries late Friday
-input int              InpFridayCutHour   = 19;         // Friday cut-off hour (server time)
-input int              InpSlippagePts     = 30;         // Max slippage (points)
+input group "Filters"
+input int              InpMaxSpreadPts    = 60;         // Max Spread (Points)
+input int              InpStartHour       = 1;          // Start Hour
+input int              InpEndHour         = 22;         // End Hour
+input bool             InpFridayFilter    = true;       // Friday Filter
+input int              InpFridayCutHour   = 19;         // Friday Close Hour
+input int              InpSlippagePts     = 30;         // Max Slippage (Points)
+
+input group "Dashboard"
+input bool             InpShowPanel       = true;       // Show Dashboard
+input int              InpPanelX          = 12;         // Position X
+input int              InpPanelY          = 28;         // Position Y
 
 //--- globals
 CTrade         g_trade;
@@ -79,6 +83,14 @@ double         g_dayStartEq= 0.0;
 int            g_tradesToday = 0;
 bool           g_dayBlocked  = false;
 string         g_gvPeak, g_gvHalt;
+
+//--- dashboard state
+const string   DP = "GTG_D_";
+bool           g_dashOn        = false;
+bool           g_dashCollapsed = false;
+uint           g_dashLastMs    = 0;
+double         g_dashAtr       = 0.0;
+int            g_dashRegime    = 0;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -120,6 +132,10 @@ int OnInit()
                   _Symbol, _Digits, _Point, SymbolInfoDouble(_Symbol, SYMBOL_TRADE_CONTRACT_SIZE),
                   SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE), SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE),
                   p1, AccountInfoString(ACCOUNT_CURRENCY));
+
+   g_dashOn = InpShowPanel && !MQLInfoInteger(MQL_OPTIMIZATION) &&
+              !(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_VISUAL_MODE));
+   if(g_dashOn) { EventSetTimer(1); DashUpdate(true); }
    return INIT_SUCCEEDED;
   }
 
@@ -128,6 +144,8 @@ void OnDeinit(const int reason)
   {
    if(g_hATR != INVALID_HANDLE) IndicatorRelease(g_hATR);
    if(g_hMA  != INVALID_HANDLE) IndicatorRelease(g_hMA);
+   EventKillTimer();
+   DashDestroy();
    Comment("");
   }
 
@@ -135,7 +153,9 @@ void OnDeinit(const int reason)
 void OnTick()
   {
    UpdateDay();
-   if(!RiskGuards()) { Panel("HALTED / PAUSED by risk guard"); return; }
+   bool guardsOk = RiskGuards();
+   DashUpdate(false);
+   if(!guardsOk) return;
 
    datetime bar = iTime(_Symbol, InpSignalTF, 0);
    if(bar == 0) return;
@@ -147,13 +167,27 @@ void OnTick()
    double atr = Atr(1);
    if(atr <= 0.0) return;
    int regime = Regime();          // +1 bull, -1 bear, 0 neutral/unknown
+   g_dashAtr = atr; g_dashRegime = regime;
 
    ManagePositions(atr, regime);
 
    if(CountPositions() == 0)
       CheckEntry(atr, regime);
 
-   Panel(StringFormat("Regime: %s | ATR: %.2f", regime > 0 ? "BULL" : (regime < 0 ? "BEAR" : "NEUTRAL"), atr));
+   DashUpdate(true);
+  }
+
+//+------------------------------------------------------------------+
+void OnTimer() { DashUpdate(true); }
+
+void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
+  {
+   if(id == CHARTEVENT_OBJECT_CLICK && sparam == DP + "btn")
+     {
+      g_dashCollapsed = !g_dashCollapsed;
+      DashDestroy();
+      DashUpdate(true);
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -481,14 +515,242 @@ double NormPrice(double p)
 string RiskKey(ulong posId) { return StringFormat("GTG_%I64u_%I64u_R", InpMagic, posId); }
 
 //+------------------------------------------------------------------+
-void Panel(string line)
+//| On-chart dashboard (display only - never affects trading logic)  |
+//+------------------------------------------------------------------+
+#define D_W        300
+#define D_PAD      14
+#define D_ROW      19
+#define C_BG       C'16,20,27'
+#define C_HEAD     C'23,28,37'
+#define C_LINE     C'40,47,60'
+#define C_TEXT     C'232,236,242'
+#define C_MUTED    C'128,138,154'
+#define C_GOLD     C'212,175,55'
+#define C_GREEN    C'38,194,129'
+#define C_RED      C'239,83,80'
+#define C_AMBER    C'255,179,0'
+#define C_TRACK    C'34,40,52'
+
+void DRect(string id, int x, int y, int w, int h, color bg, color border)
   {
-   if(!InpShowPanel || MQLInfoInteger(MQL_OPTIMIZATION)) return;
-   if(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_VISUAL_MODE)) return;
-   double eq = AccountInfoDouble(ACCOUNT_EQUITY), peak = GlobalVariableGet(g_gvPeak);
-   Comment(StringFormat("GoldTrendGuard v1.00  [%s]\n%s\nEquity: %.2f  Peak: %.2f  DD: %.2f%%\nTrades today: %d/%d  Spread: %d pts  Risk/trade: %.2f%%",
-                        _Symbol, line, eq, peak, peak > 0 ? (peak - eq) / peak * 100.0 : 0.0,
-                        g_tradesToday, InpMaxTradesPerDay, (int)SymbolInfoInteger(_Symbol, SYMBOL_SPREAD), InpRiskPct));
+   string n = DP + id;
+   if(ObjectFind(0, n) < 0)
+     {
+      ObjectCreate(0, n, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, n, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, n, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, n, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, n, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, n, OBJPROP_BACK, false);
+     }
+   ObjectSetInteger(0, n, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, n, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, n, OBJPROP_XSIZE, MathMax(w, 0));
+   ObjectSetInteger(0, n, OBJPROP_YSIZE, MathMax(h, 0));
+   ObjectSetInteger(0, n, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, n, OBJPROP_COLOR, border);
+  }
+
+void DText(string id, int x, int y, string txt, color c, int size = 9, string font = "Segoe UI",
+           ENUM_ANCHOR_POINT anchor = ANCHOR_LEFT_UPPER)
+  {
+   string n = DP + id;
+   if(ObjectFind(0, n) < 0)
+     {
+      ObjectCreate(0, n, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, n, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, n, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, n, OBJPROP_HIDDEN, true);
+      ObjectSetInteger(0, n, OBJPROP_BACK, false);
+     }
+   ObjectSetInteger(0, n, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, n, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, n, OBJPROP_ANCHOR, anchor);
+   ObjectSetString (0, n, OBJPROP_TEXT, txt);
+   ObjectSetString (0, n, OBJPROP_FONT, font);
+   ObjectSetInteger(0, n, OBJPROP_FONTSIZE, size);
+   ObjectSetInteger(0, n, OBJPROP_COLOR, c);
+  }
+
+void DButton(string id, int x, int y, int w, int h, string txt)
+  {
+   string n = DP + id;
+   if(ObjectFind(0, n) < 0)
+     {
+      ObjectCreate(0, n, OBJ_BUTTON, 0, 0, 0);
+      ObjectSetInteger(0, n, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, n, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, n, OBJPROP_HIDDEN, true);
+      ObjectSetString (0, n, OBJPROP_FONT, "Segoe UI Semibold");
+      ObjectSetInteger(0, n, OBJPROP_FONTSIZE, 9);
+      ObjectSetString (0, n, OBJPROP_TOOLTIP, "Collapse / expand");
+     }
+   ObjectSetInteger(0, n, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, n, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, n, OBJPROP_XSIZE, w);
+   ObjectSetInteger(0, n, OBJPROP_YSIZE, h);
+   ObjectSetInteger(0, n, OBJPROP_BGCOLOR, C_TRACK);
+   ObjectSetInteger(0, n, OBJPROP_BORDER_COLOR, C_LINE);
+   ObjectSetInteger(0, n, OBJPROP_COLOR, C_TEXT);
+   ObjectSetInteger(0, n, OBJPROP_STATE, false);
+   ObjectSetString (0, n, OBJPROP_TEXT, txt);
+  }
+
+void DashDestroy() { ObjectsDeleteAll(0, DP); ChartRedraw(0); }
+
+string FmtNum(double v, int digits = 2)
+  {
+   string s = DoubleToString(MathAbs(v), digits);
+   int dot = StringFind(s, ".");
+   string ip = (dot >= 0) ? StringSubstr(s, 0, dot) : s;
+   string fp = (dot >= 0) ? StringSubstr(s, dot) : "";
+   string out = "";
+   int len = StringLen(ip);
+   for(int i = 0; i < len; i++)
+     {
+      if(i > 0 && (len - i) % 3 == 0) out += ",";
+      out += StringSubstr(ip, i, 1);
+     }
+   return (v < 0 ? "-" : "") + out + fp;
+  }
+
+string FmtSigned(double v, int digits = 2) { return (v > 0 ? "+" : "") + FmtNum(v, digits); }
+color  PnlColor(double v) { return v > 0.005 ? C_GREEN : (v < -0.005 ? C_RED : C_TEXT); }
+
+// section title + divider; returns y of first row
+int DSection(string id, int x, int y, string title)
+  {
+   DText(id + "_t", x + D_PAD, y, title, C_GOLD, 8, "Segoe UI Semibold");
+   DRect(id + "_l", x + D_PAD, y + 17, D_W - 2 * D_PAD, 1, C_LINE, C_LINE);
+   return y + 24;
+  }
+
+void DRow(string id, int x, int y, string key, string val, color vc)
+  {
+   DText(id + "_k", x + D_PAD, y, key, C_MUTED, 9);
+   DText(id + "_v", x + D_W - D_PAD, y, val, vc, 9, "Segoe UI Semibold", ANCHOR_RIGHT_UPPER);
+  }
+
+// thin progress bar, frac 0..1
+void DBar(string id, int x, int y, double frac)
+  {
+   frac = MathMax(0.0, MathMin(1.0, frac));
+   int w = D_W - 2 * D_PAD;
+   color c = frac < 0.5 ? C_GREEN : (frac < 0.8 ? C_AMBER : C_RED);
+   DRect(id + "_bg", x + D_PAD, y, w, 4, C_TRACK, C_TRACK);
+   DRect(id + "_fg", x + D_PAD, y, (int)MathRound(w * frac), 4, c, c);
+  }
+
+void DashUpdate(bool force)
+  {
+   if(!g_dashOn) return;
+   uint now = GetTickCount();
+   if(!force && now - g_dashLastMs < 250) return;
+   g_dashLastMs = now;
+
+   int x = InpPanelX, y0 = InpPanelY;
+   string tfName = StringSubstr(EnumToString(InpSignalTF), 7);
+
+   //--- status
+   bool halted = GlobalVariableCheck(g_gvHalt) && GlobalVariableGet(g_gvHalt) > 0.5;
+   bool algoOff = !MQLInfoInteger(MQL_TESTER) &&
+                  (!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED));
+   int  nPos = CountPositions();
+   string st; color sc;
+   if(halted)               { st = "HALTED";   sc = C_RED;   }
+   else if(g_dayBlocked)    { st = "PAUSED";   sc = C_AMBER; }
+   else if(algoOff)         { st = "ALGO OFF"; sc = C_AMBER; }
+   else if(nPos > 0)        { st = "IN TRADE"; sc = C_GOLD;  }
+   else if(!EntryWindowOpen()) { st = "STANDBY"; sc = C_MUTED; }
+   else                     { st = "ACTIVE";   sc = C_GREEN; }
+
+   //--- frame + header (created first so it is drawn underneath)
+   DRect("bg", x, y0, D_W, 44, C_BG, C_LINE);
+   DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
+   DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
+   DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("v1.00  |  %s  |  %s", _Symbol, tfName), C_MUTED, 8);
+   int pillW = 70, pillX = x + D_W - D_PAD - 24 - 6 - pillW;
+   DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
+   DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
+   DButton("btn", x + D_W - D_PAD - 24, y0 + 12, 24, 20, g_dashCollapsed ? "+" : "-");
+
+   if(g_dashCollapsed) { ChartRedraw(0); return; }
+
+   string cur  = AccountInfoString(ACCOUNT_CURRENCY);
+   double bal  = AccountInfoDouble(ACCOUNT_BALANCE);
+   double eq   = AccountInfoDouble(ACCOUNT_EQUITY);
+   double peak = MathMax(GlobalVariableGet(g_gvPeak), eq);
+   double dd   = peak > 0 ? (peak - eq) / peak * 100.0 : 0.0;
+   int y = y0 + 54;
+
+   //--- ACCOUNT
+   y = DSection("s1", x, y, "ACCOUNT");
+   DRow("bal", x, y, "Balance", FmtNum(bal) + " " + cur, C_TEXT);                    y += D_ROW;
+   DRow("eq",  x, y, "Equity",  FmtNum(eq) + " " + cur, C_TEXT);                     y += D_ROW;
+   DRow("fl",  x, y, "Floating P/L", FmtSigned(eq - bal) + " " + cur, PnlColor(eq - bal)); y += D_ROW;
+   DRow("dd",  x, y, "Drawdown", StringFormat("%.2f%%  /  %.1f%%", dd, InpMaxDDPct), dd > 0.005 ? C_TEXT : C_MUTED); y += D_ROW;
+   DBar("ddb", x, y, InpMaxDDPct > 0 ? dd / InpMaxDDPct : 0.0);                       y += 14;
+
+   //--- TODAY
+   y = DSection("s2", x, y, "TODAY");
+   double dayPL  = g_dayStartEq > 0 ? eq - g_dayStartEq : 0.0;
+   double dayPct = g_dayStartEq > 0 ? dayPL / g_dayStartEq * 100.0 : 0.0;
+   DRow("dpl", x, y, "Day P/L", StringFormat("%s %s  (%s%%)", FmtSigned(dayPL), cur, FmtSigned(dayPct)), PnlColor(dayPL)); y += D_ROW;
+   DRow("dtr", x, y, "Trades", StringFormat("%d / %d", g_tradesToday, InpMaxTradesPerDay),
+        g_tradesToday >= InpMaxTradesPerDay ? C_AMBER : C_TEXT);                      y += D_ROW;
+   double used = (InpDailyLossPct > 0 && dayPct < 0) ? -dayPct / InpDailyLossPct : 0.0;
+   DRow("dll", x, y, "Daily Loss Limit", StringFormat("%.0f%% used  /  %.1f%%", MathMin(used, 1.0) * 100.0, InpDailyLossPct), C_TEXT); y += D_ROW;
+   DBar("dlb", x, y, used);                                                            y += 14;
+
+   //--- MARKET
+   y = DSection("s3", x, y, "MARKET");
+   string trend = g_dashRegime > 0 ? "BULLISH" : (g_dashRegime < 0 ? "BEARISH" : "NEUTRAL");
+   color  tc    = g_dashRegime > 0 ? C_GREEN : (g_dashRegime < 0 ? C_RED : C_MUTED);
+   long   spr   = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
+   DRow("tr",  x, y, "Trend (D1)", trend, tc);                                          y += D_ROW;
+   DRow("atr", x, y, StringFormat("ATR (%d)", InpATRPeriod), g_dashAtr > 0 ? DoubleToString(g_dashAtr, _Digits) : "-", C_TEXT); y += D_ROW;
+   DRow("spr", x, y, "Spread", StringFormat("%d pts", (int)spr),
+        (InpMaxSpreadPts > 0 && spr > InpMaxSpreadPts) ? C_RED : C_TEXT);              y += D_ROW;
+   bool open = EntryWindowOpen();
+   DRow("ses", x, y, "Session", open ? "OPEN" : "CLOSED", open ? C_GREEN : C_MUTED);  y += D_ROW + 6;
+
+   //--- POSITION
+   y = DSection("s4", x, y, "POSITION");
+   string side = "FLAT", entry = "-", pnl = "-", rmul = "-";
+   color sideC = C_MUTED, pnlC = C_MUTED, rC = C_MUTED;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+     {
+      if(!g_pos.SelectByIndex(i) || g_pos.Symbol() != _Symbol || g_pos.Magic() != InpMagic) continue;
+      bool isLong = g_pos.PositionType() == POSITION_TYPE_BUY;
+      side  = StringFormat("%s  %.2f lots", isLong ? "BUY" : "SELL", g_pos.Volume());
+      sideC = isLong ? C_GREEN : C_RED;
+      entry = DoubleToString(g_pos.PriceOpen(), _Digits) + "  /  " +
+              (g_pos.StopLoss() > 0 ? DoubleToString(g_pos.StopLoss(), _Digits) : "-");
+      double p = g_pos.Profit() + g_pos.Swap();
+      pnl  = FmtSigned(p) + " " + cur; pnlC = PnlColor(p);
+      string rk = RiskKey(g_pos.Identifier());
+      double risk = GlobalVariableCheck(rk) ? GlobalVariableGet(rk) : 0.0;
+      if(risk > 0)
+        {
+         double mv = isLong ? g_pos.PriceCurrent() - g_pos.PriceOpen() : g_pos.PriceOpen() - g_pos.PriceCurrent();
+         rmul = FmtSigned(mv / risk) + " R"; rC = PnlColor(mv);
+        }
+      break;
+     }
+   DRow("ps",  x, y, "Side", side, sideC);                                             y += D_ROW;
+   DRow("pe",  x, y, "Entry  /  Stop", entry, nPos > 0 ? C_TEXT : C_MUTED);            y += D_ROW;
+   DRow("pp",  x, y, "P/L", pnl, pnlC);                                                y += D_ROW;
+   DRow("pr",  x, y, "R Multiple", rmul, rC);                                          y += D_ROW + 6;
+
+   //--- footer
+   DRect("fl_l", x + D_PAD, y, D_W - 2 * D_PAD, 1, C_LINE, C_LINE);
+   DText("ft", x + D_PAD, y + 7, StringFormat("Server %s   |   Risk %.2f%%   |   #%I64u",
+         TimeToString(TimeCurrent(), TIME_DATE | TIME_MINUTES), InpRiskPct, InpMagic), C_MUTED, 7);
+   y += 26;
+
+   ObjectSetInteger(0, DP + "bg", OBJPROP_YSIZE, y - y0);   // stretch frame to content
+   ChartRedraw(0);
   }
 
 //+------------------------------------------------------------------+
