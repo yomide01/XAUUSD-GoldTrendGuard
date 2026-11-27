@@ -1,0 +1,47 @@
+; GoldTrendGuard - recommended preset for XAUUSD H1 (Headway)
+; Based on the 27 Nov 2026 re-validation (real ticks 2022-2026, IS/OOS split,
+; anchored + rolling walk-forward). Breakout 20 was selected in every test;
+; Trailing 3-4 ATR and Breakeven on/off performed almost identically.
+; Not a guarantee of future profit - run on demo first.
+; General
+InpMagic=20261127
+InpSignalTF=16385
+InpDirection=0
+InpComment=GTG
+; Risk Management
+InpRiskPct=0.5
+InpMaxLot=5.0
+InpMaxMarginUse=30.0
+InpDailyLossPct=2.0
+InpMaxDDPct=15.0
+InpMaxTradesPerDay=2
+; Trend Filter
+InpRegimeMA=200
+InpMomentumDays=50
+; Entry
+InpDonchian=20
+InpATRPeriod=14
+InpMinATRPoints=0.0
+; Exit
+InpSLATR=2.5
+InpTrailATR=4.0
+InpBreakevenR=1.0
+InpTPR=0.0
+InpExitOnRegimeFlip=true
+InpMaxHoldBars=600
+; Filters
+InpMaxSpreadPts=60
+InpStartHour=1
+InpEndHour=22
+InpFridayFilter=true
+InpFridayCutHour=19
+InpSlippagePts=30
+; News Filter
+InpNewsFilter=true
+InpNewsBefore=30
+InpNewsAfter=30
+InpNewsCurrency=USD
+; Dashboard
+InpShowPanel=true
+InpPanelX=12
+InpPanelY=28
