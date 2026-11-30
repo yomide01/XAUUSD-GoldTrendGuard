@@ -5,3 +5,7 @@
 .env
 *.token
 .claude/
+
+# large tester reports from lab runs (CSV trade logs are kept)
+GoldTrendGuard/lab/runs/*.htm
+

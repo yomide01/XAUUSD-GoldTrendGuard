@@ -4,7 +4,10 @@
 //|                                                                  |
 //|  Strategy (evidence-based core, see reports/ in project folder):  |
 //|   - Regime filter on D1: close vs SMA(200) + N-day momentum       |
+//|     and daily ADX(14) >= Min Daily ADX (strong daily trend)       |
 //|   - Entry: fresh Donchian channel breakout on signal TF (H1)      |
+//|     out of a tight range (channel width <= Max Range Width x ATR) |
+//|   - Breakeven checked every tick (default +0.5R)                  |
 //|     in the direction of the regime, on closed bars only           |
 //|   - Initial stop: ATR x multiplier; optional fixed R target       |
 //|   - Exit: chandelier ATR trail, breakeven, regime-flip exit       |
@@ -14,7 +17,7 @@
 //|   - NO grid, NO martingale, NO averaging down. Every trade has SL |
 //+------------------------------------------------------------------+
 #property copyright   "GoldTrendGuard"
-#property version     "1.00"
+#property version     "1.10"
 #property description "Trend-following XAUUSD EA: D1 regime filter + H1 Donchian breakout, ATR stops, chandelier trail, hard risk limits. No grid/martingale."
 
 #include <Trade\Trade.mqh>
@@ -45,16 +48,18 @@ input int              InpMaxTradesPerDay = 2;          // Max Trades Per Day
 input group "Trend Filter"
 input int              InpRegimeMA        = 200;        // SMA Period
 input int              InpMomentumDays    = 50;         // Momentum Period
+input double           InpMinDailyADX     = 23;         // Min Daily ADX
 
 input group "Entry"
 input int              InpDonchian        = 20;         // Breakout Period
 input int              InpATRPeriod       = 14;         // ATR Period
 input double           InpMinATRPoints    = 0;          // Min ATR (Points)
+input double           InpMaxRangeATR     = 3.3;        // Max Range Width (ATR)
 
 input group "Exit"
 input double           InpSLATR           = 2.5;        // Stop Loss (ATR)
 input double           InpTrailATR        = 4.0;        // Trailing Stop (ATR)
-input double           InpBreakevenR      = 1.0;        // Breakeven (R)
+input double           InpBreakevenR      = 0.5;        // Breakeven (R)
 input double           InpTPR             = 0.0;        // Take Profit (R)
 input bool             InpExitOnRegimeFlip= true;       // Exit On Trend Reversal
 input int              InpMaxHoldBars     = 600;        // Max Hold (Bars)
@@ -83,6 +88,7 @@ CTrade         g_trade;
 CPositionInfo  g_pos;
 int            g_hATR      = INVALID_HANDLE;
 int            g_hMA       = INVALID_HANDLE;
+int            g_hADXD1    = INVALID_HANDLE;
 datetime       g_lastBar   = 0;
 int            g_dayKey    = -1;
 double         g_dayStartEq= 0.0;
@@ -97,6 +103,7 @@ bool           g_dashCollapsed = false;
 uint           g_dashLastMs    = 0;
 double         g_dashAtr       = 0.0;
 int            g_dashRegime    = 0;
+double         g_dashAdx       = 0.0;
 long           g_chartFg       = 0;
 
 //--- news filter state (high-impact events from the MT5 economic calendar)
@@ -127,6 +134,8 @@ int OnInit()
       g_hMA = iMA(_Symbol, PERIOD_D1, InpRegimeMA, 0, MODE_SMA, PRICE_CLOSE);
       if(g_hMA == INVALID_HANDLE) { Print("iMA failed: ", GetLastError()); return INIT_FAILED; }
      }
+   g_hADXD1 = iADX(_Symbol, PERIOD_D1, 14);
+   if(g_hADXD1 == INVALID_HANDLE) { Print("iADX failed: ", GetLastError()); return INIT_FAILED; }
 
    g_trade.SetExpertMagicNumber(InpMagic);
    g_trade.SetDeviationInPoints(InpSlippagePts);
@@ -164,6 +173,7 @@ void OnDeinit(const int reason)
   {
    if(g_hATR != INVALID_HANDLE) IndicatorRelease(g_hATR);
    if(g_hMA  != INVALID_HANDLE) IndicatorRelease(g_hMA);
+   if(g_hADXD1 != INVALID_HANDLE) IndicatorRelease(g_hADXD1);
    EventKillTimer();
    if(g_dashOn) { DashDestroy(); ChartSetInteger(0, CHART_FOREGROUND, g_chartFg); }
    Comment("");
@@ -176,6 +186,7 @@ void OnTick()
    bool guardsOk = RiskGuards();
    DashUpdate(false);
    if(!guardsOk) return;
+   BreakevenTick();
 
    datetime bar = iTime(_Symbol, InpSignalTF, 0);
    if(bar == 0) return;
@@ -187,7 +198,7 @@ void OnTick()
    double atr = Atr(1);
    if(atr <= 0.0) return;
    int regime = Regime();          // +1 bull, -1 bear, 0 neutral/unknown
-   g_dashAtr = atr; g_dashRegime = regime;
+   g_dashAtr = atr; g_dashRegime = regime; g_dashAdx = DailyADX();
 
    ManagePositions(atr, regime);
 
@@ -353,6 +364,14 @@ void CheckEntry(double atr, int regime)
    bool longSig  = regime > 0 && c1 > hh1 && c2 <= hh2;
    bool shortSig = regime < 0 && c1 < ll1 && c2 >= ll2;
    if(!longSig && !shortSig) return;
+
+   //--- quality filters: breakout must come out of a tight range, and the daily trend must be strong
+   if(InpMaxRangeATR > 0.0 && hh1 - ll1 > InpMaxRangeATR * atr) return;
+   if(InpMinDailyADX > 0.0)
+     {
+      double adx = DailyADX();
+      if(adx <= 0.0 || adx < InpMinDailyADX) return;
+     }
 
    string newsName;
    if(NewsBlocked(newsName))
@@ -540,6 +559,48 @@ double NormPrice(double p)
   }
 
 string RiskKey(ulong posId) { return StringFormat("GTG_%I64u_%I64u_R", InpMagic, posId); }
+
+//+------------------------------------------------------------------+
+//| Daily ADX(14) of the last CLOSED daily bar (0 if not ready)       |
+//+------------------------------------------------------------------+
+double DailyADX()
+  {
+   if(g_hADXD1 == INVALID_HANDLE) return 0.0;
+   double b[];
+   if(CopyBuffer(g_hADXD1, 0, 1, 1, b) != 1) return 0.0;
+   return b[0];
+  }
+
+//+------------------------------------------------------------------+
+//| Breakeven checked on EVERY tick (not only at the H1 close), so a  |
+//| trade that reaches the trigger inside a candle and then reverses  |
+//| is protected. Stop moves to entry + current spread.               |
+//+------------------------------------------------------------------+
+void BreakevenTick()
+  {
+   if(InpBreakevenR <= 0.0) return;
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID), ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+     {
+      if(!g_pos.SelectByIndex(i)) continue;
+      if(g_pos.Symbol() != _Symbol || g_pos.Magic() != InpMagic) continue;
+      string rk = RiskKey(g_pos.Identifier());
+      if(!GlobalVariableCheck(rk)) continue;
+      double risk = GlobalVariableGet(rk);
+      if(risk <= 0.0) continue;
+      bool   isLong = (g_pos.PositionType() == POSITION_TYPE_BUY);
+      double open   = g_pos.PriceOpen(), cur = g_pos.StopLoss();
+      double fav    = isLong ? bid - open : open - ask;
+      if(fav < risk * InpBreakevenR) continue;
+      double be     = NormPrice(isLong ? open + (ask - bid) : open - (ask - bid));
+      bool   better = isLong ? (be > cur + _Point) : (cur == 0.0 || be < cur - _Point);
+      if(!better) continue;
+      bool   roomOk = isLong ? (bid - be >= StopsMinDistance()) : (be - ask >= StopsMinDistance());
+      if(!roomOk) continue;
+      if(!g_trade.PositionModify(g_pos.Ticket(), be, g_pos.TakeProfit()))
+         PrintFormat("Breakeven modify failed #%I64u: %u %s", g_pos.Ticket(), g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+     }
+  }
 
 //+------------------------------------------------------------------+
 //| News filter: blocks NEW entries around high-impact events.        |
@@ -778,7 +839,7 @@ void DashUpdate(bool force)
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("v1.00  |  %s  |  %s", _Symbol, tfName), C_MUTED, 8);
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("v1.10  |  %s  |  %s", _Symbol, tfName), C_MUTED, 8);
    int pillW = 70, pillX = x + D_W - D_PAD - 24 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
@@ -816,6 +877,11 @@ void DashUpdate(bool force)
    y = DSection("s3", x, y, "MARKET");
    string trend = g_dashRegime > 0 ? "BULLISH" : (g_dashRegime < 0 ? "BEARISH" : "NEUTRAL");
    color  tc    = g_dashRegime > 0 ? C_GREEN : (g_dashRegime < 0 ? C_RED : C_MUTED);
+   if(g_dashAdx > 0.0)
+     {
+      trend += StringFormat("  (ADX %.0f)", g_dashAdx);
+      if(InpMinDailyADX > 0.0 && g_dashAdx < InpMinDailyADX && g_dashRegime != 0) tc = C_AMBER;   // trend too weak to trade
+     }
    long   spr   = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
    DRow("tr",  x, y, "Trend (D1)", trend, tc);                                          y += D_ROW;
    DRow("atr", x, y, StringFormat("ATR (%d)", InpATRPeriod), g_dashAtr > 0 ? DoubleToString(g_dashAtr, _Digits) : "-", C_TEXT); y += D_ROW;

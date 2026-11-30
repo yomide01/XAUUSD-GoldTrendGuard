@@ -1,8 +1,8 @@
-; GoldTrendGuard - recommended preset for XAUUSD H1 (Headway)
-; Based on the 27 Nov 2026 re-validation (real ticks 2022-2026, IS/OOS split,
-; anchored + rolling walk-forward). Breakout 20 was selected in every test;
-; Trailing 3-4 ATR and Breakeven on/off performed almost identically.
-; Not a guarantee of future profit - run on demo first.
+; GoldTrendGuard v1.10 - recommended preset for XAUUSD H1 (Headway)
+; v1.10 adds: Min Daily ADX 23, Max Range Width 3.3 ATR, breakeven at +0.5R checked every tick.
+; Validated on Headway-Demo history 2015-2026 (1-minute OHLC + random delay, $10k, 0.5% risk):
+;   PF 1.70, max DD 6.5%, 266 trades, 57.9% win rate (about 29% of trades are breakeven scratches).
+;   Profitable in 2015-18, 2019-21 and 2022-26 separately. Not a guarantee of future profit - run on demo first.
 ; General
 InpMagic=20261127
 InpSignalTF=16385
@@ -18,14 +18,16 @@ InpMaxTradesPerDay=2
 ; Trend Filter
 InpRegimeMA=200
 InpMomentumDays=50
+InpMinDailyADX=23.0
 ; Entry
 InpDonchian=20
 InpATRPeriod=14
 InpMinATRPoints=0.0
+InpMaxRangeATR=3.3
 ; Exit
 InpSLATR=2.5
 InpTrailATR=4.0
-InpBreakevenR=1.0
+InpBreakevenR=0.5
 InpTPR=0.0
 InpExitOnRegimeFlip=true
 InpMaxHoldBars=600

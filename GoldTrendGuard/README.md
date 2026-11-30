@@ -1,12 +1,18 @@
 # GoldTrendGuard: XAUUSD trend-following EA for MT5
 
-## What it trades
-- **Regime filter (D1):** it trades long only when the last daily close is above the SMA(200) and above the close 50 days earlier. It trades short only when both are below. Otherwise it stays flat.
-- **Entry (H1):** a *fresh* Donchian(40) breakout in the regime direction, judged on closed bars only. It holds one position at a time and opens at most 2 entries a day.
+## What it trades (v1.10)
+- **Regime filter (D1):**
+  - Long only when the last daily close is above the SMA(200) and above the close 50 days earlier; short only when both are below.
+  - **And** the daily trend must be strong enough: daily ADX(14) ≥ 23 (`Min Daily ADX`).
+  - Otherwise it stays flat.
+- **Entry (H1):**
+  - A *fresh* Donchian(20) breakout in the regime direction, judged on closed bars only.
+  - **Only breakouts out of a tight range:** the 20-bar channel before the breakout must be no wider than 3.3 × ATR(14) (`Max Range Width (ATR)`).
+  - One position at a time, at most 2 entries a day.
 - **Initial stop:** 2.5 × ATR(14). It has no fixed TP by default, so winners run.
 - **Exits:**
-  - Breakeven at +1R.
-  - A chandelier trail at 3 × ATR from the high (or low) since entry.
+  - Breakeven at **+0.5R, checked on every tick** (v1.00 used +1R, checked only at each H1 close).
+  - A chandelier trail at 4 × ATR from the high (or low) since entry.
   - A close when the D1 regime flips.
   - A time stop after 600 H1 bars (about 25 trading days).
 - **Risk:** 0.5% of equity per trade, sized with `OrderCalcProfit`. It never forces the broker's minimum lot and caps margin use.
@@ -23,9 +29,71 @@
 ## Why this design
 The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA%20strategy%20research.md)) found that daily-filtered trend following is the only gold timing approach with multi-decade evidence that survives a data-snooping correction. It also found that the gold EAs advertising "90% win rate, tiny drawdown" are typically grids that eventually blow up, as Quantum Queen did in Oct 2026.
 
-**Expect a moderate win rate (about 35–50%) with winners larger than losers. Don't expect an 80–90% win rate.**
+**Expect a win rate of about 50–60%, but read the scratch-trade note below: about 3 in 10 trades close near breakeven. Don't expect an 80–90% win rate.**
 
-## Backtest results (Headway-Real, XAUUSD H1, real ticks, random delay, $10k, 0.5% risk)
+## v1.10 improvement study (30 Nov 2026)
+Goal: raise the win rate toward 55–60% without lowering profit factor or raising drawdown.
+
+**How it was tested:**
+- A research build, `lab/GoldTrendGuardLab.mq5`, logs every trade with about 20 measurements: entry hour, daily ADX, range width, breakout size, how far the trade went for and against, and so on. It also has switchable experimental filters and exits.
+- About 50 backtests on the **Headway-Demo** history with the 1-minute OHLC model, 2015–2026. That's 12 years, including 2015–2021, which the Real-server data does not cover.
+- Three periods:
+  - **2015–18:** used to choose the filters.
+  - **2019–21:** untouched validation.
+  - **2022–26:** the period the v1.00 settings were tuned on.
+- Literature review: [reports/Gold EA win rate improvement.md](../reports/Gold%20EA%20win%20rate%20improvement.md).
+- Scripts and trade logs are in `lab/`: `LabRunner.ps1`, `batch*.ps1`, `analyze.py` and `runs/*.csv`.
+
+**Key discovery:** v1.00 was **flat from 2015 to 2021**:
+- 2015–18: PF 1.00
+- 2019–21: PF 0.98
+
+All of its profit came from the 2022–26 trend. The diagnosis:
+- Losing trades clustered in **weak daily trends** (low daily ADX) and in breakouts out of **wide, already-volatile ranges**.
+- **42% of losing trades had been +0.5R in profit** before reversing. The +1R breakeven was only checked at each H1 close, so it often missed.
+
+**What changed in v1.10 (all switchable inputs):**
+
+| Change | Input | Default | Why |
+|---|---|---|---|
+| Skip weak daily trends | `Min Daily ADX` | 23 (0 = off) | Lowest-ADX third of trades was the worst third in every period |
+| Tight-range breakouts only | `Max Range Width (ATR)` | 3.3 (0 = off) | Tightest-range third was the best third in 2015–18 and held in both later periods |
+| Earlier breakeven, every tick | `Breakeven (R)` | 0.5 (was 1.0) | Converts "was +0.5R, ended −1R" trades into scratches |
+
+**Results:**
+- Production EA, $10k, 0.5% risk, 1-minute OHLC + random execution delay.
+- The max-drawdown halt was off, so whole periods were measured. With the shipped 15% halt on, the full-period run is identical.
+
+| Period | v1.00 strategy | v1.10 |
+|---|---|---|
+| 2015–18 | +$9, PF 1.00, DD 9.8%, 261 trades, 44.8% win | +$468, PF 1.32, DD 5.2%, 89 trades, 57.3% win |
+| 2019–21 | −$88, PF 0.98, DD 10.4%, 195 trades, 33.3% win | +$508, PF 1.66, DD 4.0%, 46 trades, 50.0% win |
+| 2022–26 | +$4,203, PF 1.61, DD 7.5%, 354 trades, 45.5% win | +$1,832, PF 2.08, DD 3.8%, 131 trades, 61.1% win |
+| **2015–26** | +$4,084, PF 1.24, DD 12.6%, 810 trades, 42.2% win | **+$2,876, PF 1.70, DD 6.5%, 266 trades, 57.9% win** |
+
+**Reading it honestly:**
+- **About 29% of v1.10's trades are breakeven scratches**: closed near $0 after the stop moved to entry. MT5 counts them as wins.
+  - Real wins are about 28% of trades, scratches about 29%, losses about 42%.
+  - The meaningful improvement is the profit factor (1.24 → 1.70), the halved drawdown, and making money in every period.
+- **v1.10 takes about a third as many trades** (about 22 a year). At the same 0.5% risk it earns less in strong trend years: 2022–26 made +$1,832 against +$4,203.
+- **Compared at equal drawdown:**
+  - v1.10 at 1% risk made **+$6,835 (+68%) with a 12.6% max drawdown**. That's the same drawdown as v1.00 at 0.5% risk (+41%).
+  - At 0.75% risk it made +$4,561 with a 9.6% drawdown.
+  - Choosing the risk level is up to you. The default stays 0.5%.
+- **Robustness:**
+  - Every neighbouring setting stayed profitable: range width 3.0/3.6/4.0, ADX 20/26, breakeven 0.4/0.6/0.75, trail 3/5 and Donchian 15. PF ranged 1.35–2.20.
+  - MT5's "every tick" model gave the same result (PF 1.63 vs 1.68).
+- **What did *not* help:**
+  - Partial profit-taking at +0.5R, +0.75R or +1R raised the reported win rate (up to 74% of MT5 deals) but cut profit 30–50%.
+  - A 10-bar time stop changed nothing.
+  - A session filter (skipping 05:00–08:59 server time) only helped in 2022–26.
+- **Limits:**
+  - Not real-tick data; the Real-server tick history only starts in 2023.
+  - The demo history's 2015–16 spreads are unrealistically small.
+  - About 35 variants were tried, so some selection bias remains.
+  - Fewer trades means results vary more from year to year.
+
+## v1.00 backtest results (Headway-Real, XAUUSD H1, real ticks, random delay, $10k, 0.5% risk)
 Test period: 2022.01.01 – 2026.11.20, default inputs (Donchian 20, Trail 4×ATR, BE 1R). Full report: `GoldTrendGuard_XAUUSD_Report.htm`.
 
 | Metric | Value |
@@ -49,7 +117,7 @@ Profit by year: 2022 +$267, 2023 +$204, 2024 +$658, 2025 +$1,613, 2026 +$1,385.
 
 To re-run: `ExpertParameters=GTG_default.set` pins the inputs. Without it the tester reuses the inputs from its last run. Copy the `.set` files to `MQL5\Profiles\Tester` first.
 
-## Walk-forward test (anchored, out-of-sample)
+## v1.00 walk-forward test (anchored, out-of-sample)
 `walkforward.ps1` chooses the best of the 18 grid combinations using only earlier data (1-minute OHLC), then tests that choice once on the following unseen year (real ticks, random delay, $10k, 0.5% risk). Outputs are in `walkforward\`.
 
 | Fold | Chosen on | Params (Donchian/Trail/BE) | OOS year | OOS net | PF | RF | Eq DD | Trades | Win % |
@@ -65,7 +133,7 @@ Reading:
 - 2026's PF of 5.94 rests on just 29 trades, so treat it as luck plus a trend year, not as an expectation.
 - Expect a PF of roughly 1.1–2 in normal conditions.
 
-## Re-validation (27 Nov 2026, `validate.ps1`, outputs in `validation\`)
+## v1.00 re-validation (27 Nov 2026, `validate.ps1`, outputs in `validation\`)
 OOS tests use real ticks, random delay, $10k and 0.5% risk. Settings were picked from the 18-combo grid using in-sample (IS) data only.
 
 | Test | Out-of-sample period | Params | Net | PF | RF | Eq DD | Trades | Win % |
@@ -96,7 +164,7 @@ Verdict:
    - Model: "Every tick based on real ticks"
    - Delay: Random
    - Symbol and period: XAUUSD, H1
-   - Range: 2022 to today
+   - Range: 2022 to today on the Real server (real ticks), or 2015 to today on the Demo server (use "1 minute OHLC"; its intraday history starts in 2015)
    - You can also use `backtest_XAUUSD_H1.ini` with the terminal closed.
 2. Compare results before and after 2024. Gold's 2024–2025 bull run flatters any long-biased system.
 3. Run a forward test in the tester: Forward = 1/3, and optimise only a few inputs (Donchian 20–55, SL ATR 2–3, Trail ATR 2.5–4).
