@@ -21,7 +21,7 @@ function Get-LabBase {
     InpLabADXMin=0; InpLabADXD1Min=0; InpLabMaxExt=0; InpLabMinWidth=0; InpLabMaxWidth=0; InpLabMaxOver=0
     InpLabMaxBarRange=0; InpLabMinClosePos=0; InpLabH4Align="false"; InpLabMinATRRatio=0; InpLabMaxATRRatio=0
     InpLabSkipHours=""; InpLabSkipDays=""
-    InpLabTickBE="false"; InpLabPartialR=0; InpLabPartialFrac=0.5; InpLabPartialBE="true"; InpLabTimeStopBars=0; InpLabTimeStopMinR=0.5
+    InpLabD1EMA=0; InpLabDIDir="false"; InpLabH1EMA=0; InpLabTickBE="false"; InpLabPartialR=0; InpLabPartialFrac=0.5; InpLabPartialBE="true"; InpLabTimeStopBars=0; InpLabTimeStopMinR=0.5
     InpMR="false"; InpMRTF=16388; InpMREntry=0; InpMRRsiLo=10; InpMRRsiHi=90; InpMRBBDev=2.0; InpMRExitMA=5; InpMRMaxBars=5
     InpMRStopATR=2.5; InpMRADXMax=20; InpMRTrendMode=0; InpMRRisk=0.5
     InpDT="false"; InpDTRisk=1.0; InpDTStopATR=3.0; InpDTLongOnly="true"

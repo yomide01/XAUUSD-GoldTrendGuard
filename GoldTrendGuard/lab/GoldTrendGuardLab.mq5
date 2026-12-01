@@ -94,6 +94,9 @@ input double           InpLabMinATRRatio  = 0;          // Min ATR / 100-bar Avg
 input double           InpLabMaxATRRatio  = 0;          // Max ATR / 100-bar Avg (0=off)
 input string           InpLabSkipHours    = "";         // Skip Entry Hours (e.g. 1,2,3)
 input string           InpLabSkipDays     = "";         // Skip Entry Days (0=Sun..6=Sat)
+input int              InpLabD1EMA        = 0;          // D1 Fast Trend: close & slope of EMA(n) agree (0=off)
+input bool             InpLabDIDir        = false;      // D1 +DI/-DI Must Agree With Direction
+input int              InpLabH1EMA        = 0;          // H1 Trend: close & slope of EMA(n) agree (0=off)
 input bool             InpLabTickBE       = false;      // Breakeven Checked Every Tick
 input double           InpLabPartialR     = 0;          // Partial Close Trigger (R, 0=off)
 input double           InpLabPartialFrac  = 0.5;        // Partial Close Fraction
@@ -161,8 +164,18 @@ bool           g_newsOk        = false;
 struct LabFeat
   {
    double atr, atrRatio, adxH1, adxD1, ext, width, over, barRange, closePos, d1Dist, mom50;
-   int    h4Align, hour, dow, spread;
+   int    h4Align, hour, dow, spread, d1Fast, diAlign, h1Align;
   };
+int g_hD1EMA = INVALID_HANDLE, g_hH1EMA = INVALID_HANDLE;
+
+// 1 when close is on the trade side of EMA(handle) and the EMA slopes the same way
+int LabEmaAgree(int h, ENUM_TIMEFRAMES tf, double dir)
+  {
+   if(h == INVALID_HANDLE) return 1;
+   double e1 = LabBuf(h, 0, 1), e2 = LabBuf(h, 0, 2), c = iClose(_Symbol, tf, 1);
+   if(e1 <= 0.0 || e2 <= 0.0) return 0;
+   return (dir * (c - e1) > 0.0 && dir * (e1 - e2) > 0.0) ? 1 : 0;
+  }
 
 struct LabRec
   {
@@ -197,6 +210,8 @@ void LabInit()
    g_hADXD1 = iADX(_Symbol, PERIOD_D1, 14);
    g_hEMA   = iMA(_Symbol, InpSignalTF, 50, 0, MODE_EMA, PRICE_CLOSE);
    g_hEMAH4 = iMA(_Symbol, PERIOD_H4, 50, 0, MODE_EMA, PRICE_CLOSE);
+   if(InpLabD1EMA > 0) g_hD1EMA = iMA(_Symbol, PERIOD_D1, InpLabD1EMA, 0, MODE_EMA, PRICE_CLOSE);
+   if(InpLabH1EMA > 0) g_hH1EMA = iMA(_Symbol, InpSignalTF, InpLabH1EMA, 0, MODE_EMA, PRICE_CLOSE);
    ArrayResize(g_lab, 0);
    if(!InpLabLog || MQLInfoInteger(MQL_OPTIMIZATION)) return;
    string fn = "GTG_trades_" + InpLabTag + ".csv";
@@ -247,6 +262,10 @@ void LabCompute(LabFeat &f, bool isLong, double c1, double hh1, double ll1, doub
    f.d1Dist   = (sma > 0.0) ? dir * (d1c - sma) / sma * 100.0 : 0.0;
    double d1n = iClose(_Symbol, PERIOD_D1, 51);
    f.mom50    = (d1n > 0.0) ? dir * (d1c / d1n - 1.0) * 100.0 : 0.0;
+   f.d1Fast  = LabEmaAgree(g_hD1EMA, PERIOD_D1, dir);
+   f.h1Align = LabEmaAgree(g_hH1EMA, InpSignalTF, dir);
+   double pdi = LabBuf(g_hADXD1, 1, 1), mdi = LabBuf(g_hADXD1, 2, 1);
+   f.diAlign = (dir * (pdi - mdi) > 0.0) ? 1 : 0;
    MqlDateTime t; TimeToStruct(TimeCurrent(), t);
    f.hour   = t.hour;
    f.dow    = t.day_of_week;
@@ -280,6 +299,9 @@ bool LabPass(const LabFeat &f)
    if(InpLabH4Align && f.h4Align == 0)                           return false;
    if(InpLabMinATRRatio > 0.0 && f.atrRatio < InpLabMinATRRatio) return false;
    if(InpLabMaxATRRatio > 0.0 && f.atrRatio > InpLabMaxATRRatio) return false;
+   if(InpLabD1EMA > 0 && f.d1Fast == 0)  return false;
+   if(InpLabH1EMA > 0 && f.h1Align == 0) return false;
+   if(InpLabDIDir && f.diAlign == 0)     return false;
    if(LabListed(f.hour, InpLabSkipHours)) return false;
    if(LabListed(f.dow,  InpLabSkipDays))  return false;
    return true;
