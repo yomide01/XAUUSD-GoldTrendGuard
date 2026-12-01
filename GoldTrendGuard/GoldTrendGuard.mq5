@@ -6,8 +6,8 @@
 //|   - Regime filter on D1: close vs SMA(200) + N-day momentum       |
 //|     and daily ADX(14) >= Min Daily ADX (strong daily trend)       |
 //|   - Entry: fresh Donchian channel breakout on signal TF (H1)      |
-//|     out of a tight range (channel width <= Max Range Width x ATR) |
-//|   - Breakeven checked every tick (default +0.5R)                  |
+//|     optional tight-range filter (Max Range Width, off by default) |
+//|   - Breakeven checked every tick (default +0.75R)                 |
 //|     in the direction of the regime, on closed bars only           |
 //|   - Initial stop: ATR x multiplier; optional fixed R target       |
 //|   - Exit: chandelier ATR trail, breakeven, regime-flip exit       |
@@ -17,7 +17,7 @@
 //|   - NO grid, NO martingale, NO averaging down. Every trade has SL |
 //+------------------------------------------------------------------+
 #property copyright   "GoldTrendGuard"
-#property version     "1.10"
+#property version     "1.11"
 #property description "Trend-following XAUUSD EA: D1 regime filter + H1 Donchian breakout, ATR stops, chandelier trail, hard risk limits. No grid/martingale."
 
 #include <Trade\Trade.mqh>
@@ -54,12 +54,12 @@ input group "Entry"
 input int              InpDonchian        = 20;         // Breakout Period
 input int              InpATRPeriod       = 14;         // ATR Period
 input double           InpMinATRPoints    = 0;          // Min ATR (Points)
-input double           InpMaxRangeATR     = 3.3;        // Max Range Width (ATR)
+input double           InpMaxRangeATR     = 0;          // Max Range Width (ATR)
 
 input group "Exit"
 input double           InpSLATR           = 2.5;        // Stop Loss (ATR)
 input double           InpTrailATR        = 4.0;        // Trailing Stop (ATR)
-input double           InpBreakevenR      = 0.5;        // Breakeven (R)
+input double           InpBreakevenR      = 0.75;       // Breakeven (R)
 input double           InpTPR             = 0.0;        // Take Profit (R)
 input bool             InpExitOnRegimeFlip= true;       // Exit On Trend Reversal
 input int              InpMaxHoldBars     = 600;        // Max Hold (Bars)
@@ -839,7 +839,7 @@ void DashUpdate(bool force)
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("v1.10  |  %s  |  %s", _Symbol, tfName), C_MUTED, 8);
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("v1.11  |  %s  |  %s", _Symbol, tfName), C_MUTED, 8);
    int pillW = 70, pillX = x + D_W - D_PAD - 24 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);

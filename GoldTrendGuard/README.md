@@ -1,17 +1,17 @@
 # GoldTrendGuard: XAUUSD trend-following EA for MT5
 
-## What it trades (v1.10)
+## What it trades (v1.11)
 - **Regime filter (D1):**
   - Long only when the last daily close is above the SMA(200) and above the close 50 days earlier; short only when both are below.
   - **And** the daily trend must be strong enough: daily ADX(14) ≥ 23 (`Min Daily ADX`).
   - Otherwise it stays flat.
 - **Entry (H1):**
   - A *fresh* Donchian(20) breakout in the regime direction, judged on closed bars only.
-  - **Only breakouts out of a tight range:** the 20-bar channel before the breakout must be no wider than 3.3 × ATR(14) (`Max Range Width (ATR)`).
+  - Optional tight-range filter (`Max Range Width (ATR)`): **off by default in v1.11**. Setting it to 3.3 gives v1.10's behaviour, which takes about 22 trades a year.
   - One position at a time, at most 2 entries a day.
 - **Initial stop:** 2.5 × ATR(14). It has no fixed TP by default, so winners run.
 - **Exits:**
-  - Breakeven at **+0.5R, checked on every tick** (v1.00 used +1R, checked only at each H1 close).
+  - Breakeven at **+0.75R, checked on every tick** (v1.00 used +1R, checked only at each H1 close).
   - A chandelier trail at 4 × ATR from the high (or low) since entry.
   - A close when the D1 regime flips.
   - A time stop after 600 H1 bars (about 25 trading days).
@@ -29,7 +29,34 @@
 ## Why this design
 The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA%20strategy%20research.md)) found that daily-filtered trend following is the only gold timing approach with multi-decade evidence that survives a data-snooping correction. It also found that the gold EAs advertising "90% win rate, tiny drawdown" are typically grids that eventually blow up, as Quantum Queen did in Oct 2026.
 
-**Expect a win rate of about 50–60%, but read the scratch-trade note below: about 3 in 10 trades close near breakeven. Don't expect an 80–90% win rate.**
+**Expect a win rate of about 50%, and about 1 trade in 5 closing near breakeven. Don't expect an 80–90% win rate.**
+
+## v1.11: current version (1 Dec 2026)
+v1.10 cut trading to about 22 trades a year, which was too few. v1.11 keeps the two changes that don't cost much frequency:
+- the daily ADX ≥ 23 filter
+- breakeven at **+0.75R, checked every tick**
+
+The tight-range filter is switched off.
+
+**Test conditions:**
+- Headway-Demo history with the 1-minute OHLC model and random execution delay
+- $10k deposit, 0.5% risk per trade
+
+**Results:**
+
+| | v1.00 | **v1.11** | v1.10 |
+|---|---|---|---|
+| Trades per year | ~67 | **~53** | ~22 |
+| 2015–2026 with the shipped 15% DD halt | **Halted Feb 2020**, −$565 | **+$4,216 (+42%), PF 1.34, max DD 11.0%, 636 trades, 50.5% win** | +$2,876, PF 1.70, DD 6.5% |
+| 2015–18 (halt off) | +$9, PF 1.00 | +$504, PF 1.12, DD 7.4% | +$468, PF 1.32 |
+| 2019–21 (halt off) | −$88, PF 0.98 | −$32, PF 0.99, DD 7.7% | +$508, PF 1.66 |
+| 2022–26 (halt off) | +$4,203, PF 1.61 | +$3,705, PF 1.71, DD 4.8% | +$1,832, PF 2.08 |
+
+**Reading it honestly:**
+- v1.11 survives the whole 12 years with the halt on, and v1.00 does not.
+- 2019–21 was still about break-even. The strategy needs trending gold to make money.
+- About 19% of trades are breakeven scratches, which MT5 counts as wins.
+- To get v1.10's behaviour back, set `Max Range Width (ATR)` = 3.3 and `Breakeven (R)` = 0.5.
 
 ## v1.10 improvement study (30 Nov 2026)
 Goal: raise the win rate toward 55–60% without lowering profit factor or raising drawdown.
