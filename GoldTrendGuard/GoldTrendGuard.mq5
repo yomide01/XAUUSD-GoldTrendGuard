@@ -689,7 +689,7 @@ string FmtCountdown(int secs)
 #define D_W        300
 #define D_PAD      14
 #define D_ROW      19
-#define D_H_FULL   520   // expanded panel height (header 54 + sections 114+95+125+106 + footer 26)
+#define D_H_FULL   577   // expanded panel height (header 54 + sections 114+95+182+106 + footer 26)
 #define C_BG       C'16,20,27'
 #define C_HEAD     C'23,28,37'
 #define C_LINE     C'40,47,60'
@@ -878,15 +878,38 @@ void DashUpdate(bool force)
 
    //--- MARKET
    y = DSection("s3", x, y, "MARKET");
-   string trend = g_dashRegime > 0 ? "BULLISH" : (g_dashRegime < 0 ? "BEARISH" : "NEUTRAL");
+   //--- daily trend shown with the actual reasons the EA uses (last closed daily bar)
+   string trend = g_dashRegime > 0 ? "LONGS ONLY" : (g_dashRegime < 0 ? "SHORTS ONLY" : "NO TRADES");
    color  tc    = g_dashRegime > 0 ? C_GREEN : (g_dashRegime < 0 ? C_RED : C_MUTED);
+   double d1c   = iClose(_Symbol, PERIOD_D1, 1);
+   double smaB[]; double sma = (g_hMA != INVALID_HANDLE && CopyBuffer(g_hMA, 0, 1, 1, smaB) == 1) ? smaB[0] : 0.0;
+   double d1n   = iClose(_Symbol, PERIOD_D1, 1 + InpMomentumDays);
+   string smaTxt = "-", momTxt = "-", adxTxt = "-";
+   color  smaC = C_MUTED, momC = C_MUTED, adxC = C_MUTED;
+   if(sma > 0.0 && d1c > 0.0)
+     {
+      double p = (d1c / sma - 1.0) * 100.0;
+      smaTxt = StringFormat("%s%.1f%% %s", p >= 0 ? "+" : "", p, p >= 0 ? "above" : "below");
+      smaC   = p >= 0 ? C_GREEN : C_RED;
+     }
+   if(d1n > 0.0 && d1c > 0.0)
+     {
+      double m = (d1c / d1n - 1.0) * 100.0;
+      momTxt = StringFormat("%s%.1f%%", m >= 0 ? "+" : "", m);
+      momC   = m >= 0 ? C_GREEN : C_RED;
+     }
    if(g_dashAdx > 0.0)
      {
-      trend += StringFormat("  (ADX %.0f)", g_dashAdx);
-      if(InpMinDailyADX > 0.0 && g_dashAdx < InpMinDailyADX && g_dashRegime != 0) tc = C_AMBER;   // trend too weak to trade
+      bool weak = InpMinDailyADX > 0.0 && g_dashAdx < InpMinDailyADX;
+      adxTxt = StringFormat("%.0f  %s", g_dashAdx, weak ? "(too weak)" : "(ok)");
+      adxC   = weak ? C_AMBER : C_TEXT;
+      if(weak && g_dashRegime != 0) { trend = "PAUSED (WEAK)"; tc = C_AMBER; }
      }
    long   spr   = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
-   DRow("tr",  x, y, "Trend (D1)", trend, tc);                                          y += D_ROW;
+   DRow("tr",  x, y, "Daily Trend Bias", trend, tc);                                    y += D_ROW;
+   DRow("sma", x, y, StringFormat("Price vs %d-Day Avg", InpRegimeMA), smaTxt, smaC);  y += D_ROW;
+   DRow("mom", x, y, StringFormat("%d-Day Change", InpMomentumDays), momTxt, momC);    y += D_ROW;
+   DRow("adx", x, y, "Trend Strength (ADX)", adxTxt, adxC);                            y += D_ROW;
    DRow("atr", x, y, StringFormat("ATR (%d)", InpATRPeriod), g_dashAtr > 0 ? DoubleToString(g_dashAtr, _Digits) : "-", C_TEXT); y += D_ROW;
    DRow("spr", x, y, "Spread", StringFormat("%d pts", (int)spr),
         (InpMaxSpreadPts > 0 && spr > InpMaxSpreadPts) ? C_RED : C_TEXT);              y += D_ROW;
