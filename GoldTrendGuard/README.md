@@ -31,7 +31,27 @@ The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA
 
 **Expect a win rate of about 50%, and about 1 trade in 5 closing near breakeven. Don't expect an 80–90% win rate.**
 
-## v1.11: current version (1 Dec 2026)
+## Current defaults (1 Dec 2026): 1% risk per trade, 25% max-drawdown halt
+- Same v1.11 strategy, with the defaults changed from 0.5% risk / 15% halt.
+- Test: Headway-Demo 2015.01.01 – 2026.11.27, 1-minute OHLC + random delay, $10k, halt on.
+
+**Result:** **+$11,884 (+119%), PF 1.41, max equity drawdown 21.2%, 639 trades, 50.7% win.** The halt never triggered.
+
+| Year | 2015 | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Net $ | +1,431 | +225 | −280 | −493 | −299 | +1,594 | −1,292 | +1,250 | +22 | +1,433 | +3,501 | +4,790 |
+
+**Reading it honestly:**
+- 4 of 12 years lost money, and about two-thirds of the profit came from the 2024–26 gold rally.
+- Expect drawdowns of about 20% to be normal at this risk level.
+- To go back to the lower-risk profile (+$4,216, 11% DD), set Risk Per Trade = 0.5 and Max Drawdown = 15.
+
+**Also tried and rejected on 1 Dec 2026** (see `lab/batch8_mr.ps1`, `lab/batch9_d1trend.ps1` and `research_notes/Gold EA consistent edge/`):
+- **Mean-reversion sleeves (H1/H4/D1):** lost money in 2015–2021.
+- **v1.11 on silver:** PF 0.69.
+- **A long-hold daily trend position:** swap costs (−$1,348 on one 2018–2023 position) cancelled its price gains.
+
+## v1.11: strategy changes (1 Dec 2026)
 v1.10 cut trading to about 22 trades a year, which was too few. v1.11 keeps the two changes that don't cost much frequency:
 - the daily ADX ≥ 23 filter
 - breakeven at **+0.75R, checked every tick**

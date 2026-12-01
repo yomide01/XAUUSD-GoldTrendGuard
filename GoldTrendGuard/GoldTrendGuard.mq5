@@ -38,11 +38,11 @@ input ENUM_DIR_MODE    InpDirection       = DIR_BOTH;   // Trade Direction
 input string           InpComment         = "GTG";      // Order Comment
 
 input group "Risk Management"
-input double           InpRiskPct         = 0.5;        // Risk Per Trade (%)
+input double           InpRiskPct         = 1.0;        // Risk Per Trade (%)
 input double           InpMaxLot          = 5.0;        // Max Lot Size
 input double           InpMaxMarginUse    = 30.0;       // Max Margin Use (%)
 input double           InpDailyLossPct    = 2.0;        // Daily Loss Limit (%)
-input double           InpMaxDDPct        = 15.0;       // Max Drawdown (%)
+input double           InpMaxDDPct        = 25.0;       // Max Drawdown (%)
 input int              InpMaxTradesPerDay = 2;          // Max Trades Per Day
 
 input group "Trend Filter"
