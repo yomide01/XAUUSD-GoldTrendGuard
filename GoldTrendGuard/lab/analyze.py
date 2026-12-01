@@ -108,6 +108,16 @@ def cmp(paths):
         print("   ALL        " + fmt(stats(rows)))
         for name, _, _ in ERAS:
             print(f"   {name:10} " + fmt(stats([r for r in rows if r["era"] == name])))
+        sub = [r for r in rows if r["dir"][:2] in ("mr", "dt")]
+        if sub:
+            groups = [("H1 trend", [r for r in rows if r["dir"][:2] not in ("mr", "dt")]),
+                      ("MR", [r for r in rows if r["dir"].startswith("mr")]),
+                      ("D1 trend", [r for r in rows if r["dir"].startswith("dt")])]
+            for lab, sel in [g for g in groups if g[1]]:
+                print(f"   -- {lab} sleeve: " + fmt(stats(sel)))
+                for name, _, _ in ERAS:
+                    s = [r for r in sel if r["era"] == name]
+                    print(f"      {name:10} n={len(s):4d} totR={sum(r['r_mult'] for r in s):+7.1f} net={sum(r['profit'] for r in s):+10.2f}")
 
 
 def quantiles(vals, q):

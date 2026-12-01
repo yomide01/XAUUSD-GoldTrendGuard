@@ -101,6 +101,26 @@ input bool             InpLabPartialBE    = true;       // Breakeven After Parti
 input int              InpLabTimeStopBars = 0;          // Time Stop Bars (0=off)
 input double           InpLabTimeStopMinR = 0.5;        // Time Stop Min Progress (R)
 
+input group "Mean-Reversion Sleeve (research)"
+input bool             InpMR              = false;      // Enable MR Sleeve (magic + 1)
+input ENUM_TIMEFRAMES  InpMRTF            = PERIOD_H4;  // MR Timeframe
+input int              InpMREntry         = 0;          // MR Entry (0=RSI(2), 1=Bollinger close outside)
+input double           InpMRRsiLo         = 10;         // RSI(2) Buy Below
+input double           InpMRRsiHi         = 90;         // RSI(2) Sell Above
+input double           InpMRBBDev         = 2.0;        // Bollinger Deviation
+input int              InpMRExitMA        = 5;          // Exit When Close Crosses SMA(n)
+input int              InpMRMaxBars       = 5;          // MR Max Hold Bars
+input double           InpMRStopATR       = 2.5;        // MR Stop (ATR of MR TF)
+input double           InpMRADXMax        = 20;         // Trade Only When Daily ADX Below (0=always)
+input int              InpMRTrendMode     = 0;          // 0=Both Directions, 1=Only D1 SMA200 Side
+input double           InpMRRisk          = 0.5;        // MR Risk Per Trade (%)
+
+input group "Daily Trend Position Sleeve (research)"
+input bool             InpDT              = false;      // Enable D1 Trend Sleeve (magic + 2)
+input double           InpDTRisk          = 1.0;        // D1 Risk Per Position (%)
+input double           InpDTStopATR       = 3.0;        // D1 Stop / Trail (ATR(20) D1)
+input bool             InpDTLongOnly      = true;       // D1 Long Only
+
 //--- globals
 CTrade         g_trade;
 CPositionInfo  g_pos;
@@ -153,7 +173,7 @@ struct LabRec
    LabFeat  f;
    double   maxFav, maxAdv, profit;
    bool     partialDone, beDone;
-   int      partials, tag;
+   int      partials, tag, sleeve;
   };
 
 LabRec         g_lab[];
@@ -305,6 +325,7 @@ void LabOnEntry(ulong pid, bool isLong, const LabFeat &f, double fill, double sl
    g_lab[k].profit      = 0.0;
    g_lab[k].partialDone = false;
    g_lab[k].beDone      = false;
+   g_lab[k].sleeve      = 0;
    g_lab[k].partials    = 0;
    g_lab[k].tag         = LAB_NONE;
   }
@@ -333,6 +354,7 @@ void LabTick()
       double fav = g_lab[k].isLong ? px - g_lab[k].entry : g_lab[k].entry - px;
       if(fav  > g_lab[k].maxFav) g_lab[k].maxFav = fav;
       if(-fav > g_lab[k].maxAdv) g_lab[k].maxAdv = -fav;
+      if(g_lab[k].sleeve != 0) continue;   // trend-sleeve experiments only
 
       if(InpLabTickBE && InpBreakevenR > 0.0 && !g_lab[k].beDone && g_lab[k].risk > 0.0
          && fav >= InpBreakevenR * g_lab[k].risk)
@@ -365,13 +387,177 @@ void LabTick()
      }
   }
 
+//+------------------------------------------------------------------+
+//| MEAN-REVERSION SLEEVE (research): trades only in weak daily trends|
+//+------------------------------------------------------------------+
+CTrade   g_mrTrade;
+datetime g_mrLastBar = 0;
+int      g_hMRRsi = INVALID_HANDLE, g_hMRBB = INVALID_HANDLE, g_hMRMA = INVALID_HANDLE, g_hMRATR = INVALID_HANDLE;
+
+void MRInit()
+  {
+   if(!InpMR) return;
+   g_hMRRsi = iRSI(_Symbol, InpMRTF, 2, PRICE_CLOSE);
+   g_hMRBB  = iBands(_Symbol, InpMRTF, 20, 0, InpMRBBDev, PRICE_CLOSE);
+   g_hMRMA  = iMA(_Symbol, InpMRTF, InpMRExitMA, 0, MODE_SMA, PRICE_CLOSE);
+   g_hMRATR = iATR(_Symbol, InpMRTF, 14);
+   g_mrTrade.SetExpertMagicNumber(InpMagic + 1);
+   g_mrTrade.SetDeviationInPoints(InpSlippagePts);
+   g_mrTrade.SetTypeFillingBySymbol(_Symbol);
+   g_mrTrade.LogLevel(LOG_LEVEL_ERRORS);
+  }
+
+void MRProcess()
+  {
+   if(!InpMR) return;
+   datetime b = iTime(_Symbol, InpMRTF, 0);
+   if(b == 0 || b == g_mrLastBar) return;
+   g_mrLastBar = b;
+   ulong  mg = InpMagic + 1;
+   double c1 = iClose(_Symbol, InpMRTF, 1);
+   double ma = LabBuf(g_hMRMA, 0, 1);
+
+   //--- manage open MR position: exit on mean touch or time
+   int open = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+     {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0 || PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != mg) continue;
+      open++;
+      bool isLong = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY;
+      int  held   = iBarShift(_Symbol, InpMRTF, (datetime)PositionGetInteger(POSITION_TIME), false);
+      bool exitNow = (InpMRMaxBars > 0 && held >= InpMRMaxBars) || (ma > 0.0 && (isLong ? c1 > ma : c1 < ma));
+      if(exitNow && g_mrTrade.PositionClose(tk)) open--;
+     }
+   if(open > 0) return;
+
+   //--- regime gate: only when the daily trend is weak (trend sleeve is idle)
+   double adx = LabBuf(g_hADXD1, 0, 1);
+   if(InpMRADXMax > 0.0 && (adx <= 0.0 || adx > InpMRADXMax)) return;
+   if(!EntryWindowOpen() || !CanTradeNow()) return;
+
+   bool longSig = false, shortSig = false;
+   if(InpMREntry == 0)
+     {
+      double rsi = LabBuf(g_hMRRsi, 0, 1);
+      if(rsi <= 0.0) return;
+      longSig = rsi < InpMRRsiLo; shortSig = rsi > InpMRRsiHi;
+     }
+   else
+     {
+      double up = LabBuf(g_hMRBB, 1, 1), lo = LabBuf(g_hMRBB, 2, 1);
+      if(up <= 0.0 || lo <= 0.0) return;
+      longSig = c1 < lo; shortSig = c1 > up;
+     }
+   if(InpMRTrendMode == 1)
+     {
+      double sma = LabBuf(g_hMA, 0, 1), d1c = iClose(_Symbol, PERIOD_D1, 1);
+      if(sma <= 0.0) return;
+      if(d1c < sma) longSig = false;
+      if(d1c > sma) shortSig = false;
+     }
+   if(!longSig && !shortSig) return;
+
+   double atr = LabBuf(g_hMRATR, 0, 1);
+   if(atr <= 0.0) return;
+   double price = longSig ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double dist  = MathMax(atr * InpMRStopATR, StopsMinDistance());
+   double sl    = NormPrice(longSig ? price - dist : price + dist);
+   double lots  = LotsForRisk(longSig ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, price, sl);
+   double step  = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   if(step <= 0.0) step = 0.01;
+   lots = MathFloor(lots * InpMRRisk / InpRiskPct / step + 1e-8) * step;
+   if(lots < SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN) - 1e-10) return;
+   int digits = (int)MathMax(0, MathRound(-MathLog10(step)));
+   lots = NormalizeDouble(lots, digits);
+   bool ok = longSig ? g_mrTrade.Buy(lots, _Symbol, 0.0, sl, 0.0, "GTG_MR") : g_mrTrade.Sell(lots, _Symbol, 0.0, sl, 0.0, "GTG_MR");
+   if(!ok || (g_mrTrade.ResultRetcode() != TRADE_RETCODE_DONE && g_mrTrade.ResultRetcode() != TRADE_RETCODE_DONE_PARTIAL)) return;
+   ulong pid = 0, deal = g_mrTrade.ResultDeal();
+   if(deal > 0 && HistoryDealSelect(deal)) pid = (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID);
+   if(pid == 0) return;
+   LabFeat f; ZeroMemory(f);
+   LabOnEntry(pid, longSig, f, g_mrTrade.ResultPrice(), sl, lots);
+   g_lab[ArraySize(g_lab) - 1].sleeve = 1;
+  }
+
+//+------------------------------------------------------------------+
+//| DAILY TREND POSITION SLEEVE (research): ride multi-month trends   |
+//| entry when D1 regime turns on, chandelier trail on daily closes,  |
+//| exit on regime flip.                                              |
+//+------------------------------------------------------------------+
+CTrade   g_dtTrade;
+datetime g_dtLastBar = 0;
+int      g_hDTATR = INVALID_HANDLE;
+
+void DTInit()
+  {
+   if(!InpDT) return;
+   g_hDTATR = iATR(_Symbol, PERIOD_D1, 20);
+   g_dtTrade.SetExpertMagicNumber(InpMagic + 2);
+   g_dtTrade.SetDeviationInPoints(InpSlippagePts);
+   g_dtTrade.SetTypeFillingBySymbol(_Symbol);
+   g_dtTrade.LogLevel(LOG_LEVEL_ERRORS);
+  }
+
+void DTProcess()
+  {
+   if(!InpDT) return;
+   datetime b = iTime(_Symbol, PERIOD_D1, 0);
+   if(b == 0 || b == g_dtLastBar) return;
+   g_dtLastBar = b;
+   ulong  mg  = InpMagic + 2;
+   int    reg = Regime();
+   double atr = LabBuf(g_hDTATR, 0, 1);
+   if(atr <= 0.0) return;
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID), ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+
+   int open = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+     {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0 || PositionGetString(POSITION_SYMBOL) != _Symbol || (ulong)PositionGetInteger(POSITION_MAGIC) != mg) continue;
+      bool isLong = PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY;
+      if((isLong && reg < 0) || (!isLong && reg > 0)) { g_dtTrade.PositionClose(tk); continue; }
+      open++;
+      int held = iBarShift(_Symbol, PERIOD_D1, (datetime)PositionGetInteger(POSITION_TIME), false);
+      if(held < 1) continue;
+      double cur = PositionGetDouble(POSITION_SL), nsl = cur;
+      if(isLong)  { int ih = iHighest(_Symbol, PERIOD_D1, MODE_CLOSE, held, 1); if(ih >= 0) nsl = MathMax(cur, iClose(_Symbol, PERIOD_D1, ih) - atr * InpDTStopATR); }
+      else        { int il = iLowest (_Symbol, PERIOD_D1, MODE_CLOSE, held, 1); if(il >= 0) nsl = (cur == 0.0) ? iClose(_Symbol, PERIOD_D1, il) + atr * InpDTStopATR : MathMin(cur, iClose(_Symbol, PERIOD_D1, il) + atr * InpDTStopATR); }
+      nsl = NormPrice(nsl);
+      bool better = isLong ? nsl > cur + _Point : (cur == 0.0 || nsl < cur - _Point);
+      bool room   = isLong ? bid - nsl >= StopsMinDistance() : nsl - ask >= StopsMinDistance();
+      if(better && room) g_dtTrade.PositionModify(tk, nsl, 0.0);
+     }
+   if(open > 0 || reg == 0 || (InpDTLongOnly && reg < 0) || !CanTradeNow()) return;
+
+   bool   isLong = reg > 0;
+   double price  = isLong ? ask : bid;
+   double sl     = NormPrice(isLong ? price - atr * InpDTStopATR : price + atr * InpDTStopATR);
+   double lots   = LotsForRisk(isLong ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, price, sl);
+   double step   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   if(step <= 0.0) step = 0.01;
+   lots = MathFloor(lots * InpDTRisk / InpRiskPct / step + 1e-8) * step;
+   if(lots < SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN) - 1e-10) return;
+   lots = NormalizeDouble(lots, (int)MathMax(0, MathRound(-MathLog10(step))));
+   bool ok = isLong ? g_dtTrade.Buy(lots, _Symbol, 0.0, sl, 0.0, "GTG_D1") : g_dtTrade.Sell(lots, _Symbol, 0.0, sl, 0.0, "GTG_D1");
+   if(!ok) return;
+   ulong pid = 0, deal = g_dtTrade.ResultDeal();
+   if(deal > 0 && HistoryDealSelect(deal)) pid = (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID);
+   if(pid == 0) return;
+   LabFeat f; ZeroMemory(f);
+   LabOnEntry(pid, isLong, f, g_dtTrade.ResultPrice(), sl, lots);
+   g_lab[ArraySize(g_lab) - 1].sleeve = 2;
+  }
+
 // write one CSV row per position when it is fully closed
 void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result)
   {
    if(trans.type != TRADE_TRANSACTION_DEAL_ADD) return;
    if(!HistoryDealSelect(trans.deal)) return;
    if(HistoryDealGetString(trans.deal, DEAL_SYMBOL) != _Symbol) return;
-   if((ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC) != InpMagic) return;
+   ulong dm = (ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
+   if(dm != InpMagic && dm != InpMagic + 1 && dm != InpMagic + 2) return;
    long de = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
    if(de != DEAL_ENTRY_OUT && de != DEAL_ENTRY_OUT_BY) return;
    ulong pid = (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID);
@@ -400,7 +586,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest 
       int      bars = iBarShift(_Symbol, InpSignalTF, g_lab[k].tEntry, false);
       double   rr   = g_lab[k].risk;
       double   rm   = (g_lab[k].riskMoney > 0.0) ? g_lab[k].profit / g_lab[k].riskMoney : 0.0;
-      FileWrite(g_labFile, (long)pid, g_lab[k].isLong ? "long" : "short",
+      FileWrite(g_labFile, (long)pid, (g_lab[k].sleeve == 1 ? "mr" : (g_lab[k].sleeve == 2 ? "dt" : "")) + (g_lab[k].isLong ? "long" : "short"),
                 TimeToString(g_lab[k].tEntry, TIME_DATE | TIME_MINUTES), g_lab[k].f.hour, g_lab[k].f.dow,
                 DoubleToString(g_lab[k].entry, _Digits), DoubleToString(g_lab[k].sl0, _Digits),
                 DoubleToString(rr, 3), DoubleToString(g_lab[k].lots, 2), DoubleToString(g_lab[k].riskMoney, 2),
@@ -442,6 +628,8 @@ int OnInit()
      }
 
    LabInit();
+   MRInit();
+   DTInit();
    g_trade.SetExpertMagicNumber(InpMagic);
    g_trade.SetDeviationInPoints(InpSlippagePts);
    g_trade.SetTypeFillingBySymbol(_Symbol);
@@ -492,6 +680,8 @@ void OnTick()
    DashUpdate(false);
    if(!guardsOk) return;
    LabTick();
+   MRProcess();
+   DTProcess();
 
    datetime bar = iTime(_Symbol, InpSignalTF, 0);
    if(bar == 0) return;
