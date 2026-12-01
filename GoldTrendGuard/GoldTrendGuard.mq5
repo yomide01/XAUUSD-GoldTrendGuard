@@ -143,8 +143,10 @@ int OnInit()
    g_trade.SetMarginMode();
    g_trade.LogLevel(LOG_LEVEL_ERRORS);
 
-   g_gvPeak = StringFormat("GTG_%s_%I64u_peak", _Symbol, InpMagic);
-   g_gvHalt = StringFormat("GTG_%s_%I64u_halt", _Symbol, InpMagic);
+   // keyed by ACCOUNT too: terminal global variables are shared by every account used in this terminal
+   long login = AccountInfoInteger(ACCOUNT_LOGIN);
+   g_gvPeak = StringFormat("GTG_%I64d_%s_%I64u_peak", login, _Symbol, InpMagic);
+   g_gvHalt = StringFormat("GTG_%I64d_%s_%I64u_halt", login, _Symbol, InpMagic);
    if(MQLInfoInteger(MQL_TESTER)) { GlobalVariableDel(g_gvPeak); GlobalVariableDel(g_gvHalt); }
    if(!GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
 
@@ -245,6 +247,7 @@ bool RiskGuards()
    if(GlobalVariableCheck(g_gvHalt) && GlobalVariableGet(g_gvHalt) > 0.5) return false;
 
    double eq   = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(eq <= 0.0) return false;                     // empty account: nothing to trade, never a drawdown halt
    double peak = GlobalVariableGet(g_gvPeak);
    if(eq > peak) { peak = eq; GlobalVariableSet(g_gvPeak, peak); }
 
@@ -851,7 +854,7 @@ void DashUpdate(bool force)
    double bal  = AccountInfoDouble(ACCOUNT_BALANCE);
    double eq   = AccountInfoDouble(ACCOUNT_EQUITY);
    double peak = MathMax(GlobalVariableGet(g_gvPeak), eq);
-   double dd   = peak > 0 ? (peak - eq) / peak * 100.0 : 0.0;
+   double dd   = (peak > 0 && eq > 0) ? (peak - eq) / peak * 100.0 : 0.0;
    int y = y0 + 54;
 
    //--- ACCOUNT
