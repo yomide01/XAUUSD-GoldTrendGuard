@@ -121,7 +121,7 @@ All of its profit came from the 2022–26 trend. The diagnosis:
   - Fewer trades means results vary more from year to year.
 
 ## v1.00 backtest results (Headway-Real, XAUUSD H1, real ticks, random delay, $10k, 0.5% risk)
-Test period: 2022.01.01 – 2026.11.20, default inputs (Donchian 20, Trail 4×ATR, BE 1R). Full report: `GoldTrendGuard_XAUUSD_Report.htm`.
+Test period: 2022.01.01 – 2026.11.20, default inputs (Donchian 20, Trail 4×ATR, BE 1R). (The report files were removed in the Dec 2026 cleanup; they remain in git history.)
 
 | Metric | Value |
 |---|---|
@@ -142,10 +142,10 @@ Profit by year: 2022 +$267, 2023 +$204, 2024 +$658, 2025 +$1,613, 2026 +$1,385.
 - The data is 70% real ticks.
 - Most of the profit came in the 2025–26 bull market.
 
-To re-run: `ExpertParameters=GTG_default.set` pins the inputs. Without it the tester reuses the inputs from its last run. Copy the `.set` files to `MQL5\Profiles\Tester` first.
+Note for automated runs: always pass a full `.set` file via `ExpertParameters`, or the tester reuses the inputs from its last run. `lab/LabRunner.ps1` does this for you.
 
 ## v1.00 walk-forward test (anchored, out-of-sample)
-`walkforward.ps1` chooses the best of the 18 grid combinations using only earlier data (1-minute OHLC), then tests that choice once on the following unseen year (real ticks, random delay, $10k, 0.5% risk). Outputs are in `walkforward\`.
+The (since removed) walk-forward script chose the best of the 18 grid combinations using only earlier data (1-minute OHLC), then tests that choice once on the following unseen year (real ticks, random delay, $10k, 0.5% risk). Results are summarised below; the raw reports are in git history.
 
 | Fold | Chosen on | Params (Donchian/Trail/BE) | OOS year | OOS net | PF | RF | Eq DD | Trades | Win % |
 |---|---|---|---|---|---|---|---|---|---|
@@ -160,7 +160,7 @@ Reading:
 - 2026's PF of 5.94 rests on just 29 trades, so treat it as luck plus a trend year, not as an expectation.
 - Expect a PF of roughly 1.1–2 in normal conditions.
 
-## v1.00 re-validation (27 Nov 2026, `validate.ps1`, outputs in `validation\`)
+## v1.00 re-validation (27 Nov 2026; raw reports in git history)
 OOS tests use real ticks, random delay, $10k and 0.5% risk. Settings were picked from the 18-combo grid using in-sample (IS) data only.
 
 | Test | Out-of-sample period | Params | Net | PF | RF | Eq DD | Trades | Win % |
@@ -192,7 +192,7 @@ Verdict:
    - Delay: Random
    - Symbol and period: XAUUSD, H1
    - Range: 2022 to today on the Real server (real ticks), or 2015 to today on the Demo server (use "1 minute OHLC"; its intraday history starts in 2015)
-   - You can also use `backtest_XAUUSD_H1.ini` with the terminal closed.
+   - For scripted runs (terminal closed), use the functions in `lab/LabRunner.ps1`.
 2. Compare results before and after 2024. Gold's 2024–2025 bull run flatters any long-biased system.
 3. Run a forward test in the tester: Forward = 1/3, and optimise only a few inputs (Donchian 20–55, SL ATR 2–3, Trail ATR 2.5–4).
 4. **Run it on a demo account for at least 3 months before going live.**

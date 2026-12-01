@@ -1,9 +1,0 @@
-InpDonchian=20
-InpTrailATR=4.0
-InpBreakevenR=1.0
-InpSLATR=2.5
-InpRiskPct=0.5
-InpMaxHoldBars=600
-InpDailyLossPct=2.0
-InpMaxDDPct=15.0
-InpShowPanel=false
