@@ -17,7 +17,7 @@
 //|   - NO grid, NO martingale, NO averaging down. Every trade has SL |
 //+------------------------------------------------------------------+
 #property copyright   "GoldTrendGuard"
-#property version     "1.11"
+#property version     "1.20"
 #property description "Trend-following XAUUSD EA: D1 regime filter + H1 Donchian breakout, ATR stops, chandelier trail, hard risk limits. No grid/martingale."
 
 #include <Trade\Trade.mqh>
@@ -60,6 +60,8 @@ input group "Exit"
 input double           InpSLATR           = 2.5;        // Stop Loss (ATR)
 input double           InpTrailATR        = 4.0;        // Trailing Stop (ATR)
 input double           InpBreakevenR      = 0.75;       // Breakeven (R)
+input double           InpLockGapR        = 1.5;        // Profit Lock Gap (R)
+input int              InpPullbackBars    = 0;          // Pullback Wait (Bars, 0=off)
 input double           InpTPR             = 0.0;        // Take Profit (R)
 input bool             InpExitOnRegimeFlip= true;       // Exit On Trend Reversal
 input int              InpMaxHoldBars     = 600;        // Max Hold (Bars)
@@ -104,6 +106,12 @@ uint           g_dashLastMs    = 0;
 double         g_dashAtr       = 0.0;
 int            g_dashRegime    = 0;
 double         g_dashAdx       = 0.0;
+
+//--- pending pullback entry (armed by a breakout, filled when price retests the broken level)
+int            g_pbDir     = 0;
+double         g_pbLevel   = 0.0;
+double         g_pbRisk    = 0.0;
+datetime       g_pbExpire  = 0;
 long           g_chartFg       = 0;
 
 //--- news filter state (high-impact events from the MT5 economic calendar)
@@ -189,6 +197,7 @@ void OnTick()
    DashUpdate(false);
    if(!guardsOk) return;
    BreakevenTick();
+   PullbackTick();
 
    datetime bar = iTime(_Symbol, InpSignalTF, 0);
    if(bar == 0) return;
@@ -380,6 +389,17 @@ void CheckEntry(double atr, int regime)
    if(NewsBlocked(newsName))
      {
       PrintFormat("%s signal skipped: inside news window (%s)", longSig ? "BUY" : "SELL", newsName);
+      return;
+     }
+
+   //--- don't chase the breakout candle: wait for price to come back to the broken level
+   if(InpPullbackBars > 0)
+     {
+      g_pbDir    = longSig ? 1 : -1;
+      g_pbLevel  = longSig ? hh1 : ll1;
+      g_pbRisk   = atr * InpSLATR;
+      g_pbExpire = iTime(_Symbol, InpSignalTF, 0) + InpPullbackBars * PeriodSeconds(InpSignalTF);
+      PrintFormat("%s breakout: waiting up to %d bars for a pullback to %.2f", longSig ? "BUY" : "SELL", InpPullbackBars, g_pbLevel);
       return;
      }
 
@@ -581,7 +601,6 @@ double DailyADX()
 //+------------------------------------------------------------------+
 void BreakevenTick()
   {
-   if(InpBreakevenR <= 0.0) return;
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID), ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    for(int i = PositionsTotal() - 1; i >= 0; i--)
      {
@@ -594,15 +613,93 @@ void BreakevenTick()
       bool   isLong = (g_pos.PositionType() == POSITION_TYPE_BUY);
       double open   = g_pos.PriceOpen(), cur = g_pos.StopLoss();
       double fav    = isLong ? bid - open : open - ask;
-      if(fav < risk * InpBreakevenR) continue;
-      double be     = NormPrice(isLong ? open + (ask - bid) : open - (ask - bid));
-      bool   better = isLong ? (be > cur + _Point) : (cur == 0.0 || be < cur - _Point);
+
+      //--- best price reached so far (in price distance from entry), kept per position
+      string mk  = rk + "M";
+      double mfe = GlobalVariableCheck(mk) ? GlobalVariableGet(mk) : 0.0;
+      if(fav > mfe) { mfe = fav; GlobalVariableSet(mk, mfe); }
+
+      double target = cur;
+      //--- 1) breakeven once the trade reaches +BreakevenR
+      if(InpBreakevenR > 0.0 && mfe >= risk * InpBreakevenR)
+        {
+         double be = open + (isLong ? 1.0 : -1.0) * (ask - bid);
+         target = isLong ? MathMax(target, be) : (target == 0.0 ? be : MathMin(target, be));
+        }
+      //--- 2) profit lock: stop follows the best price at a fixed gap of LockGapR x initial risk
+      if(InpLockGapR > 0.0)
+        {
+         double lockR = mfe / risk - InpLockGapR;
+         if(lockR > 0.0)
+           {
+            double lk = open + (isLong ? 1.0 : -1.0) * lockR * risk;
+            target = isLong ? MathMax(target, lk) : (target == 0.0 ? lk : MathMin(target, lk));
+           }
+        }
+      target = NormPrice(target);
+      double minStep = MathMax(_Point, 0.05 * risk);              // avoid spamming tiny modifications
+      bool   better  = isLong ? (target > cur + minStep) : (cur == 0.0 || target < cur - minStep);
       if(!better) continue;
-      bool   roomOk = isLong ? (bid - be >= StopsMinDistance()) : (be - ask >= StopsMinDistance());
+      bool   roomOk  = isLong ? (bid - target >= StopsMinDistance()) : (target - ask >= StopsMinDistance());
       if(!roomOk) continue;
-      if(!g_trade.PositionModify(g_pos.Ticket(), be, g_pos.TakeProfit()))
-         PrintFormat("Breakeven modify failed #%I64u: %u %s", g_pos.Ticket(), g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+      if(!g_trade.PositionModify(g_pos.Ticket(), target, g_pos.TakeProfit()))
+         PrintFormat("Stop update failed #%I64u: %u %s", g_pos.Ticket(), g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
      }
+  }
+
+//+------------------------------------------------------------------+
+//| Pullback entry: after a breakout the EA waits (up to Pullback     |
+//| Wait bars) for price to come back to the broken level, instead of |
+//| buying/selling the breakout candle itself.                        |
+//+------------------------------------------------------------------+
+void PullbackTick()
+  {
+   if(g_pbDir == 0) return;
+   if(TimeCurrent() >= g_pbExpire || CountPositions() > 0 || Regime() != g_pbDir) { g_pbDir = 0; return; }
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK), bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   bool touch = (g_pbDir > 0) ? ask <= g_pbLevel : bid >= g_pbLevel;
+   if(!touch) return;
+   if(!CanTradeNow() || !EntryWindowOpen() || g_tradesToday >= InpMaxTradesPerDay) return;
+   string newsName;
+   if(NewsBlocked(newsName)) return;
+
+   bool   isLong = g_pbDir > 0;
+   double price  = isLong ? ask : bid;
+   double dist   = MathMax(g_pbRisk, StopsMinDistance());
+   double sl     = NormPrice(isLong ? price - dist : price + dist);
+   double tp     = (InpTPR > 0.0) ? NormPrice(isLong ? price + dist * InpTPR : price - dist * InpTPR) : 0.0;
+   double lots   = LotsForRisk(isLong ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, price, sl);
+   g_pbDir = 0;
+   if(lots <= 0.0) { Print("Pullback entry skipped: lot below broker minimum or margin insufficient"); return; }
+   bool ok = isLong ? g_trade.Buy(lots, _Symbol, 0.0, sl, tp, InpComment) : g_trade.Sell(lots, _Symbol, 0.0, sl, tp, InpComment);
+   uint rc = g_trade.ResultRetcode();
+   if(!ok || (rc != TRADE_RETCODE_DONE && rc != TRADE_RETCODE_PLACED && rc != TRADE_RETCODE_DONE_PARTIAL))
+     { PrintFormat("Pullback order failed: retcode %u (%s)", rc, g_trade.ResultRetcodeDescription()); return; }
+   g_tradesToday++;
+   ulong posId = 0, deal = g_trade.ResultDeal();
+   if(deal > 0 && HistoryDealSelect(deal)) posId = (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID);
+   if(posId == 0) posId = g_trade.ResultOrder();
+   GlobalVariableSet(RiskKey(posId), dist);
+   PrintFormat("%s %.2f lots @%.2f on pullback, SL %.2f (risk %.2f%%)", isLong ? "BUY" : "SELL", lots, g_trade.ResultPrice(), sl, InpRiskPct);
+  }
+
+//+------------------------------------------------------------------+
+//| Profit/loss of trades CLOSED today (server day), incl. swap        |
+//+------------------------------------------------------------------+
+double ClosedTodayPL()
+  {
+   datetime dayStart = iTime(_Symbol, PERIOD_D1, 0);
+   if(dayStart == 0 || !HistorySelect(dayStart, TimeCurrent() + 60)) return 0.0;
+   double sum = 0.0;
+   for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
+     {
+      ulong d = HistoryDealGetTicket(i);
+      if(d == 0 || HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol || (ulong)HistoryDealGetInteger(d, DEAL_MAGIC) != InpMagic) continue;
+      long e = HistoryDealGetInteger(d, DEAL_ENTRY);
+      if(e != DEAL_ENTRY_OUT && e != DEAL_ENTRY_OUT_BY) continue;
+      sum += HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + HistoryDealGetDouble(d, DEAL_COMMISSION);
+     }
+   return sum;
   }
 
 //+------------------------------------------------------------------+
@@ -842,7 +939,7 @@ void DashUpdate(bool force)
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("v1.11  |  %s  |  %s", _Symbol, tfName), C_MUTED, 8);
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("v1.20  |  %s  |  %s", _Symbol, tfName), C_MUTED, 8);
    int pillW = 70, pillX = x + D_W - D_PAD - 24 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
@@ -867,9 +964,10 @@ void DashUpdate(bool force)
 
    //--- TODAY
    y = DSection("s2", x, y, "TODAY");
-   double dayPL  = g_dayStartEq > 0 ? eq - g_dayStartEq : 0.0;
-   double dayPct = g_dayStartEq > 0 ? dayPL / g_dayStartEq * 100.0 : 0.0;
-   DRow("dpl", x, y, "Day P/L", StringFormat("%s %s  (%s%%)", FmtSigned(dayPL), cur, FmtSigned(dayPct)), PnlColor(dayPL)); y += D_ROW;
+   double closedPL = ClosedTodayPL();                                   // realised today, incl. swap
+   double dayPct   = g_dayStartEq > 0 ? (eq - g_dayStartEq) / g_dayStartEq * 100.0 : 0.0;   // equity change (daily-loss guard)
+   double closedPct = bal > 0 ? closedPL / (bal - closedPL) * 100.0 : 0.0;
+   DRow("dpl", x, y, "Closed Today", StringFormat("%s %s  (%s%%)", FmtSigned(closedPL), cur, FmtSigned(closedPct)), PnlColor(closedPL)); y += D_ROW;
    DRow("dtr", x, y, "Trades", StringFormat("%d / %d", g_tradesToday, InpMaxTradesPerDay),
         g_tradesToday >= InpMaxTradesPerDay ? C_AMBER : C_TEXT);                      y += D_ROW;
    double used = (InpDailyLossPct > 0 && dayPct < 0) ? -dayPct / InpDailyLossPct : 0.0;
@@ -947,6 +1045,11 @@ void DashUpdate(bool force)
          rmul = FmtSigned(mv / risk) + " R"; rC = PnlColor(mv);
         }
       break;
+     }
+   if(nPos == 0 && g_pbDir != 0)
+     {
+      side  = StringFormat("WAIT %s @ %s", g_pbDir > 0 ? "BUY" : "SELL", DoubleToString(g_pbLevel, _Digits));
+      sideC = C_AMBER;
      }
    DRow("ps",  x, y, "Side", side, sideC);                                             y += D_ROW;
    DRow("pe",  x, y, "Entry  /  Stop", entry, nPos > 0 ? C_TEXT : C_MUTED);            y += D_ROW;

@@ -1,5 +1,5 @@
-; GoldTrendGuard v1.11 - recommended preset for XAUUSD H1 (Headway)
-; v1.11 = daily ADX >= 23 filter + breakeven at +0.75R checked every tick; tight-range filter OFF (keeps ~53 trades/year).
+; GoldTrendGuard v1.20 - recommended preset for XAUUSD H1 (Headway)
+; v1.20 = daily ADX >= 23 + tick breakeven 0.75R + profit lock 1.5R behind best price; pullback entry off.
 ; Headway-Demo 2015-2026 (1-minute OHLC + random delay, $10k, 1% risk, 25% halt): see README for results.
 ; Not a guarantee of future profit - run on demo first.
 ; General
@@ -27,6 +27,8 @@ InpMaxRangeATR=0.0
 InpSLATR=2.5
 InpTrailATR=4.0
 InpBreakevenR=0.75
+InpLockGapR=1.5
+InpPullbackBars=0
 InpTPR=0.0
 InpExitOnRegimeFlip=true
 InpMaxHoldBars=600

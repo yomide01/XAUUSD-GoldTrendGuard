@@ -21,7 +21,7 @@ function Get-LabBase {
     InpLabADXMin=0; InpLabADXD1Min=0; InpLabMaxExt=0; InpLabMinWidth=0; InpLabMaxWidth=0; InpLabMaxOver=0
     InpLabMaxBarRange=0; InpLabMinClosePos=0; InpLabH4Align="false"; InpLabMinATRRatio=0; InpLabMaxATRRatio=0
     InpLabSkipHours=""; InpLabSkipDays=""
-    InpLabD1EMA=0; InpLabDIDir="false"; InpLabH1EMA=0; InpLabTickBE="false"; InpLabPartialR=0; InpLabPartialFrac=0.5; InpLabPartialBE="true"; InpLabTimeStopBars=0; InpLabTimeStopMinR=0.5
+    InpLabD1EMA=0; InpLabDIDir="false"; InpLabH1EMA=0; InpLabTickBE="false"; InpLabPartialR=0; InpLabPartialFrac=0.5; InpLabPartialBE="true"; InpLabTimeStopBars=0; InpLabTimeStopMinR=0.5; InpLabLockGap=0; InpLabPBBars=0; InpLabPBDepth=0
     InpMR="false"; InpMRTF=16388; InpMREntry=0; InpMRRsiLo=10; InpMRRsiHi=90; InpMRBBDev=2.0; InpMRExitMA=5; InpMRMaxBars=5
     InpMRStopATR=2.5; InpMRADXMax=20; InpMRTrendMode=0; InpMRRisk=0.5
     InpDT="false"; InpDTRisk=1.0; InpDTStopATR=3.0; InpDTLongOnly="true"
@@ -46,7 +46,7 @@ function Get-ProdBase {
     InpRiskPct=0.5; InpMaxLot=5.0; InpMaxMarginUse=30.0; InpDailyLossPct=2.0; InpMaxDDPct=15.0; InpMaxTradesPerDay=2
     InpRegimeMA=200; InpMomentumDays=50; InpMinDailyADX=23
     InpDonchian=20; InpATRPeriod=14; InpMinATRPoints=0; InpMaxRangeATR=3.3
-    InpSLATR=2.5; InpTrailATR=4.0; InpBreakevenR=0.5; InpTPR=0.0; InpExitOnRegimeFlip="true"; InpMaxHoldBars=600
+    InpSLATR=2.5; InpTrailATR=4.0; InpBreakevenR=0.5; InpLockGapR=1.5; InpPullbackBars=12; InpTPR=0.0; InpExitOnRegimeFlip="true"; InpMaxHoldBars=600
     InpMaxSpreadPts=60; InpStartHour=1; InpEndHour=22; InpFridayFilter="true"; InpFridayCutHour=19; InpSlippagePts=30
     InpNewsFilter="true"; InpNewsBefore=30; InpNewsAfter=30; InpNewsCurrency="USD"
     InpShowPanel="false"; InpPanelX=12; InpPanelY=28

@@ -1,3 +1,0 @@
-pid,dir,entry_time,hour,dow,entry,sl0,risk,lots,risk_money,atr,atr_ratio,adx_h1,adx_d1,ext_ema50,width,overshoot,bar_range,close_pos,h4_align,d1_dist_pct,mom50_pct,spread,exit_time,bars_held,profit,r_mult,mfe_r,mae_r,exit_reason,partials
-2,dtlong,2016.06.13 01:09,0,0,1276.87,1227.75,49.120,0.02,98.24,0.000,0.000,0.00,0.00,0.000,0.000,0.000,0.000,0.000,0,0.000,0.000,0,2016.10.04 18:39,1866,-87.50,-0.891,2.000,0.543,sl_loss,0
-4,dtlong,2018.12.24 01:19,0,0,1258.97,1226.91,32.060,0.02,64.12,0.000,0.000,0.00,0.00,0.000,0.000,0.000,0.000,0.000,0,0.000,0.000,0,2023.05.18 17:40,25983,44.36,0.692,25.656,0.034,sl_profit,0

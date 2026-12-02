@@ -103,6 +103,9 @@ input double           InpLabPartialFrac  = 0.5;        // Partial Close Fractio
 input bool             InpLabPartialBE    = true;       // Breakeven After Partial
 input int              InpLabTimeStopBars = 0;          // Time Stop Bars (0=off)
 input double           InpLabTimeStopMinR = 0.5;        // Time Stop Min Progress (R)
+input double           InpLabLockGap      = 0;          // Profit Lock: after BE, SL follows best price at gap (R, 0=off)
+input int              InpLabPBBars       = 0;          // Pullback Entry: wait N bars for retest of broken level (0=market)
+input double           InpLabPBDepth      = 0.0;        // Pullback Depth beyond level (ATR, + = deeper)
 
 input group "Mean-Reversion Sleeve (research)"
 input bool             InpMR              = false;      // Enable MR Sleeve (magic + 1)
@@ -364,6 +367,37 @@ void LabMoveToBE(int k, double bid, double ask)
    if(better && roomOk) g_trade.PositionModify(ticket, be, tp);
   }
 
+// pending pullback entry state
+int      g_pbDir = 0;
+double   g_pbLevel = 0.0, g_pbRisk = 0.0;
+datetime g_pbExpire = 0;
+LabFeat  g_pbFeat;
+
+// every tick: fill a pending pullback entry when price retests the broken level
+void LabPullbackTick()
+  {
+   if(g_pbDir == 0) return;
+   if(TimeCurrent() >= g_pbExpire || CountPositions() > 0 || Regime() != g_pbDir) { g_pbDir = 0; return; }
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK), bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   bool touch = (g_pbDir > 0) ? ask <= g_pbLevel : bid >= g_pbLevel;
+   if(!touch || !CanTradeNow() || g_tradesToday >= InpMaxTradesPerDay) return;
+   bool   isLong = g_pbDir > 0;
+   double price  = isLong ? ask : bid;
+   double dist   = MathMax(g_pbRisk, StopsMinDistance());
+   double sl     = NormPrice(isLong ? price - dist : price + dist);
+   double lots   = LotsForRisk(isLong ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, price, sl);
+   g_pbDir = 0;
+   if(lots <= 0.0) return;
+   bool ok = isLong ? g_trade.Buy(lots, _Symbol, 0.0, sl, 0.0, InpComment) : g_trade.Sell(lots, _Symbol, 0.0, sl, 0.0, InpComment);
+   if(!ok) return;
+   g_tradesToday++;
+   ulong posId = 0, deal = g_trade.ResultDeal();
+   if(deal > 0 && HistoryDealSelect(deal)) posId = (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID);
+   if(posId == 0) return;
+   GlobalVariableSet(RiskKey(posId), dist);
+   LabOnEntry(posId, isLong, g_pbFeat, g_trade.ResultPrice(), sl, lots);
+  }
+
 // every tick: track excursions, run the tick-breakeven and partial take-profit experiments
 void LabTick()
   {
@@ -383,6 +417,22 @@ void LabTick()
         {
          g_lab[k].beDone = true;
          LabMoveToBE(k, bid, ask);
+        }
+
+      //--- profit lock: once past breakeven, the stop follows the best price at a fixed R gap
+      if(InpLabLockGap > 0.0 && g_lab[k].beDone && g_lab[k].risk > 0.0 && LabSelectPos(g_lab[k].pid))
+        {
+         double lockR = g_lab[k].maxFav / g_lab[k].risk - InpLabLockGap;
+         if(lockR > 0.0)
+           {
+            ulong  tk  = (ulong)PositionGetInteger(POSITION_TICKET);
+            double cur = PositionGetDouble(POSITION_SL);
+            double nsl = NormPrice(g_lab[k].isLong ? g_lab[k].entry + lockR * g_lab[k].risk : g_lab[k].entry - lockR * g_lab[k].risk);
+            double step = 0.05 * g_lab[k].risk;
+            bool better = g_lab[k].isLong ? nsl > cur + step : (cur == 0.0 || nsl < cur - step);
+            bool room   = g_lab[k].isLong ? bid - nsl >= StopsMinDistance() : nsl - ask >= StopsMinDistance();
+            if(better && room) g_trade.PositionModify(tk, nsl, PositionGetDouble(POSITION_TP));
+           }
         }
 
       if(InpLabPartialR <= 0.0 || g_lab[k].partialDone || g_lab[k].risk <= 0.0) continue;
@@ -702,6 +752,7 @@ void OnTick()
    DashUpdate(false);
    if(!guardsOk) return;
    LabTick();
+   LabPullbackTick();
    MRProcess();
    DTProcess();
 
@@ -885,6 +936,17 @@ void CheckEntry(double atr, int regime)
    LabFeat lf;
    LabCompute(lf, longSig, c1, hh1, ll1, atr);
    if(!LabPass(lf)) return;
+
+   //--- LAB: pullback entry - arm a pending retest instead of buying the breakout bar
+   if(InpLabPBBars > 0)
+     {
+      g_pbDir     = longSig ? 1 : -1;
+      g_pbLevel   = longSig ? hh1 - InpLabPBDepth * atr : ll1 + InpLabPBDepth * atr;
+      g_pbRisk    = atr * InpSLATR;
+      g_pbExpire  = iTime(_Symbol, InpSignalTF, 0) + InpLabPBBars * PeriodSeconds(InpSignalTF);
+      g_pbFeat    = lf;
+      return;
+     }
 
    string newsName;
    if(NewsBlocked(newsName))

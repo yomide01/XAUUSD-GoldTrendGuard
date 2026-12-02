@@ -31,7 +31,32 @@ The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA
 
 **Expect a win rate of about 50%, and about 1 trade in 5 closing near breakeven. Don't expect an 80–90% win rate.**
 
-## Current defaults (1 Dec 2026): 1% risk per trade, 25% max-drawdown halt
+## v1.20 (2 Dec 2026): profit lock, clearer Day P/L
+
+**Profit lock (`Profit Lock Gap (R)` = 1.5):**
+- Breakeven still triggers at +0.75R.
+- After that, the stop follows the best price reached, 1.5 × the initial risk behind it, checked every tick.
+- Example: a trade that reached +2R locks +0.5R; one that reached +3R locks +1.5R.
+- Before v1.20, profits were only protected by the 4×ATR trail, which barely moves until a trade has gone a long way.
+
+**Pullback entry (`Pullback Wait (Bars)`):**
+- Waits for price to come back to the broken level instead of buying the breakout candle.
+- **Off by default.** It looked good on 1-minute data but lost on real ticks.
+
+**Dashboard:**
+- "Day P/L" is now **"Closed Today"**: profit from trades actually closed today, including swap.
+- The old figure was equity change since midnight, which mixed in open trades from the day before.
+
+**Results** ($10k, 1% risk, 25% halt, random delay):
+
+| Data | v1.11 | **v1.20 (lock on)** | v1.20 + pullback |
+|---|---|---|---|
+| 1-minute, 2015–2026 | +$11,885, PF 1.41, DD 21.3% | **+$14,240, PF 1.42, DD 18.1%** | +$11,503, PF 1.41, DD 16.3% |
+| Real ticks, Jun 2023 – Nov 2026 | +$7,899, PF 2.10, DD 6.9% | **+$8,475, PF 2.12, DD 8.7%** | +$3,741, PF 1.47, DD 8.3% |
+
+Tighter locks (0.5R and 0.75R) cut winners and lost money.
+
+## Defaults (1 Dec 2026): 1% risk per trade, 25% max-drawdown halt
 - Same v1.11 strategy, with the defaults changed from 0.5% risk / 15% halt.
 - Test: Headway-Demo 2015.01.01 – 2026.11.27, 1-minute OHLC + random delay, $10k, halt on.
 
