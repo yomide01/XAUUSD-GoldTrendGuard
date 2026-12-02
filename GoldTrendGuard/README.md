@@ -51,6 +51,34 @@ The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA
 - **v1.11 on silver:** PF 0.69.
 - **A long-hold daily trend position:** swap costs (−$1,348 on one 2018–2023 position) cancelled its price gains.
 
+## Real-tick validation (2 Dec 2026, Headway-Real ticks, shipped defaults: 1% risk, 25% halt, $10k, random delay)
+Headway's real-tick history starts in June 2023, so every test below falls inside Jun 2023 – Nov 2026. Script: `lab/batch11_realtick.ps1`.
+
+| Test | Period | Net | PF | Max DD | Trades | Win % |
+|---|---|---|---|---|---|---|
+| In-sample | 2023.06 – 2025.06 | +$1,837 | 1.35 | 6.9% | 132 | 52.3% |
+| Out-of-sample | 2025.07 – 2026.11 | +$4,526 | 3.77 | 4.5% | 65 | 66.2% |
+| Whole real-tick period | 2023.06 – 2026.11 | +$7,899 | 2.10 | 6.9% | 197 | 57.4% |
+
+**Walk-forward:** each window optimises Donchian {15, 20, 25, 30} × Min Daily ADX {20, 23, 26} on the previous 12 months, then runs once on the next 6 months. The defaults are shown alongside for comparison.
+
+| Window | Chosen | OOS net (chosen) | PF | DD | OOS net (defaults) | PF |
+|---|---|---|---|---|---|---|
+| 2024 H2 | 15 / 20 | +$1,727 | 1.93 | 5.8% | +$981 | 1.78 |
+| 2025 H1 | 20 / 20 | +$926 | 1.75 | 4.1% | +$662 | 1.59 |
+| 2025 H2 | 20 / 20 | +$1,407 | 2.35 | 4.1% | +$1,401 | 2.34 |
+| 2026 to Nov | 20 / 20 | +$3,120 | 9.25 | 2.9% | +$2,979 | 7.60 |
+
+Every real-tick window was profitable. This whole period sits inside gold's 2023–26 bull run, so it does not test sideways years. Those are covered by the 1-minute 2015–2026 tests above, where 2017–2019 and 2021 lost money.
+
+**Visual replays** (real ticks, one week each):
+
+| Week | Result | What happened |
+|---|---|---|
+| 17–21 Mar 2025 | −$165 | 4 buys during a $70 rally: two pullback stop-outs and two breakeven scratches |
+| 29 Sep – 3 Oct 2025 | −$14 | A +$141 trend winner, cancelled out by three losing breakouts |
+| 6–10 Jul 2026 | (replayed on screen) | Daily bias SHORTS ONLY: sells were taken, and one moved to breakeven at +0.75R |
+
 ## v1.11: strategy changes (1 Dec 2026)
 v1.10 cut trading to about 22 trades a year, which was too few. v1.11 keeps the two changes that don't cost much frequency:
 - the daily ADX ≥ 23 filter

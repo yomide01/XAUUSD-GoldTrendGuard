@@ -56,8 +56,11 @@ function Get-ProdBase {
 # Run one single test of the PRODUCTION EA and return the MT5 report summary.
 function Invoke-ProdRun {
   param([string]$Tag, [hashtable]$Over = @{}, [int]$Model = 1, [string]$From = "2015.01.01",
-        [string]$To = "2026.11.27", [int]$Deposit = 10000, [int]$Exec = -1)
+        [string]$To = "2026.11.27", [int]$Deposit = 10000, [int]$Exec = -1, [int]$Visual = 0, [switch]$NoWait)
   $p = Get-ProdBase
+  # v1.11 shipped defaults (Get-ProdBase still lists the v1.10 values)
+  $p["InpMaxRangeATR"] = 0; $p["InpBreakevenR"] = 0.75; $p["InpRiskPct"] = 1.0; $p["InpMaxDDPct"] = 25
+  if ($Visual) { $p["InpShowPanel"] = "true" }
   foreach ($k in $Over.Keys) { $p[$k] = $Over[$k] }
   $setName = "GTGProd_$Tag.set"
   ($p.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) | Set-Content "$script:Data\MQL5\Profiles\Tester\$setName" -Encoding ASCII
@@ -81,8 +84,9 @@ Leverage=500
 Report=$rep
 ReplaceReport=1
 ShutdownTerminal=1
-Visual=0
+Visual=$Visual
 "@ | Set-Content $ini -Encoding ASCII
+  if ($NoWait) { Start-Process $script:Term -ArgumentList "/config:`"$ini`""; return "started $rep" }
   Start-Process $script:Term -ArgumentList "/config:`"$ini`"" -Wait
   Copy-Item "$script:Data\$rep.htm" $script:RunsDir -Force -ErrorAction SilentlyContinue
   $s = Get-ReportSummary "$script:Data\$rep.htm"
