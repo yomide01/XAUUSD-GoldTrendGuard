@@ -17,7 +17,7 @@
 //|   - NO grid, NO martingale, NO averaging down. Every trade has SL |
 //+------------------------------------------------------------------+
 #property copyright   "GoldTrendGuard"
-#property version     "1.20"
+#property version     "1.21"
 #property description "Trend-following XAUUSD EA: D1 regime filter + H1 Donchian breakout, ATR stops, chandelier trail, hard risk limits. No grid/martingale."
 
 #include <Trade\Trade.mqh>
@@ -99,6 +99,8 @@ int            g_dayKey    = -1;
 double         g_dayStartEq= 0.0;
 int            g_tradesToday = 0;
 bool           g_dayBlocked  = false;
+double         g_closedToday = 0.0;      // realised P/L of this EA today (kept up to date by OnTradeTransaction)
+string         g_gvDayBlk;
 string         g_gvPeak, g_gvHalt;
 
 //--- dashboard state
@@ -159,6 +161,9 @@ int OnInit()
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
    g_gvPeak = StringFormat("GTG_%I64d_%s_%I64u_peak", login, _Symbol, InpMagic);
    g_gvHalt = StringFormat("GTG_%I64d_%s_%I64u_halt", login, _Symbol, InpMagic);
+   g_gvDayBlk = StringFormat("GTG_%I64d_%s_%I64u_dayblk", login, _Symbol, InpMagic);
+   if(MQLInfoInteger(MQL_TESTER)) GlobalVariableDel(g_gvDayBlk);
+   g_dayKey = -1;                    // force today's numbers to be rebuilt from history
    if(MQLInfoInteger(MQL_TESTER)) { GlobalVariableDel(g_gvPeak); GlobalVariableDel(g_gvHalt); }
    if(!GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
 
@@ -228,6 +233,32 @@ void OnTick()
 //+------------------------------------------------------------------+
 void OnTimer() { DashUpdate(true); }
 
+//+------------------------------------------------------------------+
+//| Trade events: keep today's realised P/L current, tidy per-trade   |
+//| global variables, and adjust the drawdown baseline for deposits   |
+//| and withdrawals so cash movements never trigger the halt.         |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result)
+  {
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD || !HistoryDealSelect(trans.deal)) return;
+   long dtype = HistoryDealGetInteger(trans.deal, DEAL_TYPE);
+   if(dtype == DEAL_TYPE_BALANCE)
+     {
+      double amt = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);   // + deposit, - withdrawal
+      if(GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, MathMax(0.0, GlobalVariableGet(g_gvPeak) + amt));
+      g_dayStartEq += amt;
+      PrintFormat("Balance operation %.2f: drawdown and daily baselines adjusted", amt);
+      return;
+     }
+   if(HistoryDealGetString(trans.deal, DEAL_SYMBOL) != _Symbol || (ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC) != InpMagic) return;
+   long e = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
+   if(e != DEAL_ENTRY_OUT && e != DEAL_ENTRY_OUT_BY) return;
+   g_closedToday += HistoryDealGetDouble(trans.deal, DEAL_PROFIT) + HistoryDealGetDouble(trans.deal, DEAL_SWAP)
+                  + HistoryDealGetDouble(trans.deal, DEAL_COMMISSION);
+   ulong pid = (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID);
+   if(!PositionSelectByTicket(pid)) { GlobalVariableDel(RiskKey(pid)); GlobalVariableDel(RiskKey(pid) + "M"); }
+  }
+
 // the collapse button is read by polling its pressed state inside DashUpdate, because the
 // Strategy Tester does not deliver chart events to an EA - this handler only speeds it up live
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
@@ -239,6 +270,8 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 //+------------------------------------------------------------------+
 //| Day rollover & daily loss bookkeeping                             |
 //+------------------------------------------------------------------+
+// New server day, or first tick after a (re)start: rebuild today's numbers from the trade
+// history so a terminal restart or input change cannot reset the daily limits.
 void UpdateDay()
   {
    MqlDateTime t; TimeToStruct(TimeCurrent(), t);
@@ -246,10 +279,32 @@ void UpdateDay()
    if(key != g_dayKey)
      {
       g_dayKey      = key;
-      g_dayStartEq  = AccountInfoDouble(ACCOUNT_EQUITY);
+      g_closedToday = 0.0;
       g_tradesToday = 0;
-      g_dayBlocked  = false;
+      datetime dayStart = iTime(_Symbol, PERIOD_D1, 0);
+      if(dayStart > 0 && HistorySelect(dayStart, TimeCurrent() + 60))
+         for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
+           {
+            ulong d = HistoryDealGetTicket(i);
+            if(d == 0 || HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol || (ulong)HistoryDealGetInteger(d, DEAL_MAGIC) != InpMagic) continue;
+            long e = HistoryDealGetInteger(d, DEAL_ENTRY);
+            if(e == DEAL_ENTRY_IN) g_tradesToday++;
+            else if(e == DEAL_ENTRY_OUT || e == DEAL_ENTRY_OUT_BY)
+               g_closedToday += HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + HistoryDealGetDouble(d, DEAL_COMMISSION);
+           }
+      g_dayStartEq = AccountInfoDouble(ACCOUNT_BALANCE) - g_closedToday;   // balance at the start of the day
+      g_dayBlocked = GlobalVariableCheck(g_gvDayBlk) && (int)GlobalVariableGet(g_gvDayBlk) == key;
      }
+  }
+
+// open profit/loss of this EA's positions (incl. swap)
+double OpenPL()
+  {
+   double s = 0.0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+      if(g_pos.SelectByIndex(i) && g_pos.Symbol() == _Symbol && g_pos.Magic() == InpMagic)
+         s += g_pos.Profit() + g_pos.Swap();
+   return s;
   }
 
 //+------------------------------------------------------------------+
@@ -272,11 +327,15 @@ bool RiskGuards()
       return false;
      }
    if(g_dayBlocked) return false;
-   if(InpDailyLossPct > 0.0 && g_dayStartEq > 0.0 && eq <= g_dayStartEq * (1.0 - InpDailyLossPct / 100.0))
+   // daily loss = trades closed today + open trades' current P/L. A winning trade that gives back
+   // some of yesterday's open profit is NOT counted as a loss (it is still in profit).
+   double dayLoss = g_closedToday + OpenPL();
+   if(InpDailyLossPct > 0.0 && g_dayStartEq > 0.0 && dayLoss <= -g_dayStartEq * InpDailyLossPct / 100.0)
      {
-      PrintFormat("DAILY LOSS limit hit: equity %.2f day start %.2f -> closing all, paused until next day", eq, g_dayStartEq);
+      PrintFormat("DAILY LOSS limit hit: %.2f today on a day-start balance of %.2f -> closing all, paused until next day", dayLoss, g_dayStartEq);
       CloseAll("dailyDD");
       g_dayBlocked = true;
+      GlobalVariableSet(g_gvDayBlk, g_dayKey);
       return false;
      }
    return true;
@@ -315,7 +374,7 @@ int Regime()
       used++;
       if(c1 > cN) bull++; else if(c1 < cN) bear++;
      }
-   if(used == 0) return 0;          // filters disabled -> caller treats 0 as "both allowed"? no: neutral
+   if(used == 0) return 2;          // both filters switched off: longs and shorts allowed
    if(bull == used) return 1;
    if(bear == used) return -1;
    return 0;
@@ -377,8 +436,10 @@ void CheckEntry(double atr, int regime)
    double hh1 = iHigh(_Symbol, InpSignalTF, iHH1), ll1 = iLow(_Symbol, InpSignalTF, iLL1);
    double hh2 = iHigh(_Symbol, InpSignalTF, iHH2), ll2 = iLow(_Symbol, InpSignalTF, iLL2);
 
-   bool longSig  = regime > 0 && c1 > hh1 && c2 <= hh2;
-   bool shortSig = regime < 0 && c1 < ll1 && c2 >= ll2;
+   bool upOk = (regime == 1 || regime == 2) && InpDirection != DIR_SHORT_ONLY;
+   bool dnOk = (regime == -1 || regime == 2) && InpDirection != DIR_LONG_ONLY;
+   bool longSig  = upOk && c1 > hh1 && c2 <= hh2;
+   bool shortSig = dnOk && c1 < ll1 && c2 >= ll2;
    if(!longSig && !shortSig) return;
 
    //--- quality filters: breakout must come out of a tight range, and the daily trend must be strong
@@ -460,7 +521,7 @@ void ManagePositions(double atr, int regime)
       double ask    = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
 
       //--- regime flip exit
-      if(InpExitOnRegimeFlip && ((isLong && regime < 0) || (!isLong && regime > 0)))
+      if(InpExitOnRegimeFlip && ((isLong && regime == -1) || (!isLong && regime == 1)))
         {
          if(g_trade.PositionClose(ticket)) { Print("Closed on D1 regime flip #", ticket); GlobalVariableDel(RiskKey(g_pos.Identifier())); }
          continue;
@@ -659,8 +720,12 @@ void BreakevenTick()
 void PullbackTick()
   {
    if(g_pbDir == 0) return;
-   if(TimeCurrent() >= g_pbExpire || CountPositions() > 0 || Regime() != g_pbDir) { g_pbDir = 0; return; }
+   bool regOk = (g_pbDir > 0) ? (g_dashRegime == 1 || g_dashRegime == 2) : (g_dashRegime == -1 || g_dashRegime == 2);   // cached each bar
+   if(TimeCurrent() >= g_pbExpire || CountPositions() > 0 || !regOk) { g_pbDir = 0; return; }
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK), bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   // cancel if price slices well through the level (e.g. a news spike) instead of retesting it
+   if((g_pbDir > 0 && bid < g_pbLevel - 0.5 * g_pbRisk) || (g_pbDir < 0 && ask > g_pbLevel + 0.5 * g_pbRisk))
+     { Print("Pullback cancelled: price moved through the level"); g_pbDir = 0; return; }
    bool touch = (g_pbDir > 0) ? ask <= g_pbLevel : bid >= g_pbLevel;
    if(!touch) return;
    if(!CanTradeNow() || !EntryWindowOpen() || g_tradesToday >= InpMaxTradesPerDay) return;
@@ -1048,7 +1113,7 @@ void DashUpdate(bool force)
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.20", _Symbol, tfName), C_MUTED, 8);
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.21", _Symbol, tfName), C_MUTED, 8);
    int pillW = 64, pillX = x + D_W - D_PAD - 22 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
@@ -1071,15 +1136,15 @@ void DashUpdate(bool force)
 
    //--- TODAY  (24 + 2 rows + 4 = 66)
    y = DSection("s2", x, y, "TODAY");
-   double closedPL = ClosedTodayPL();
+   double closedPL = g_closedToday;
    DRow("dpl", x, y, "Closed P/L", FmtSigned(closedPL), PnlColor(closedPL));           y += D_ROW;
    DRow("dtr", x, y, "Trades", StringFormat("%d / %d", g_tradesToday, InpMaxTradesPerDay),
         g_tradesToday >= InpMaxTradesPerDay ? C_AMBER : C_TEXT);                       y += D_ROW + 4;
 
    //--- MARKET  (24 + 6 rows + 4 = 142)
    y = DSection("s3", x, y, "MARKET");
-   string bias = g_dashRegime > 0 ? "BUY ONLY" : (g_dashRegime < 0 ? "SELL ONLY" : "NO TRADE");
-   color  bc   = g_dashRegime > 0 ? C_GREEN : (g_dashRegime < 0 ? C_RED : C_MUTED);
+   string bias = g_dashRegime == 2 ? "BOTH WAYS" : (g_dashRegime > 0 ? "BUY ONLY" : (g_dashRegime < 0 ? "SELL ONLY" : "NO TRADE"));
+   color  bc   = g_dashRegime == 2 ? C_TEXT : (g_dashRegime > 0 ? C_GREEN : (g_dashRegime < 0 ? C_RED : C_MUTED));
    if(InpMinDailyADX > 0.0 && g_dashAdx > 0.0 && g_dashAdx < InpMinDailyADX && g_dashRegime != 0) { bias = "WEAK TREND"; bc = C_AMBER; }
    double d1c = iClose(_Symbol, PERIOD_D1, 1), d1n = iClose(_Symbol, PERIOD_D1, 1 + InpMomentumDays);
    double smaB[]; double sma = (g_hMA != INVALID_HANDLE && CopyBuffer(g_hMA, 0, 1, 1, smaB) == 1) ? smaB[0] : 0.0;

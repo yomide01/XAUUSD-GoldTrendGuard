@@ -31,6 +31,40 @@ The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA
 
 **Expect a win rate of about 50%, and about 1 trade in 5 closing near breakeven. Don't expect an 80–90% win rate.**
 
+## v1.21 (4 Dec 2026): fixes from an external code review
+**Bug fixes:**
+- **Deposits and withdrawals** no longer trip the drawdown halt or the daily loss limit. Balance operations shift both baselines.
+- **Daily loss limit:**
+  - Now = trades closed today + current open P/L, measured against the day-start balance.
+  - A winning trade that gives back some of yesterday's open profit is no longer force-closed.
+- **Restarts:**
+  - Today's trade count and closed P/L are rebuilt from the account history.
+  - The "paused for today" flag is saved, so a restart, VPS reboot or input change can't reset the daily limits.
+- **Regime switch:** setting both regime filters off (SMA period and momentum = 0) now allows both directions instead of disabling all trading.
+- **Per-trade stored values** (risk and best price) are deleted when the trade closes.
+- **Pullback mode (off by default):**
+  - It uses the cached daily bias instead of recalculating every tick.
+  - It cancels if price slices more than 0.5R through the level.
+
+**Exit settings re-tested** (2015–2026, 1-minute data, $10k, 1% risk):
+
+| Setting | Net | PF | Max DD | Win % |
+|---|---|---|---|---|
+| **Default: breakeven 0.75R + lock 1.5R** | +$14,752 | 1.43 | 18.1% | 50% |
+| Breakeven off | +$17,558 | 1.44 | 22.4% | 41% |
+| Breakeven 1.25R | +$16,669 | 1.44 | 22.0% | 43% |
+| Lock 2.0R | +$16,333 | 1.49 | 18.6% | 50% |
+| No lock | +$11,885 | 1.41 | 21.3% | 50% |
+| No breakeven, no lock | −$261 (halted) | 0.98 | 25% | 36% |
+
+**Real ticks** (Jun 2023 – Nov 2026):
+- Default: **+$9,186, PF 2.20, DD 8.7%**
+- Lock 2.0R: +$8,536, PF 2.16, DD 6.9%
+
+**Decision:** the defaults are kept.
+- Lock 2.0R led on 1-minute data, while 1.5R led on real ticks.
+- Turning breakeven off adds profit but raises drawdown by about 4 points.
+
 ## v1.20 (2 Dec 2026): profit lock, clearer Day P/L
 
 **Profit lock (`Profit Lock Gap (R)` = 1.5):**

@@ -46,10 +46,10 @@ function Get-ProdBase {
     InpRiskPct=0.5; InpMaxLot=5.0; InpMaxMarginUse=30.0; InpDailyLossPct=2.0; InpMaxDDPct=15.0; InpMaxTradesPerDay=2
     InpRegimeMA=200; InpMomentumDays=50; InpMinDailyADX=23
     InpDonchian=20; InpATRPeriod=14; InpMinATRPoints=0; InpMaxRangeATR=3.3
-    InpSLATR=2.5; InpTrailATR=4.0; InpBreakevenR=0.5; InpLockGapR=1.5; InpPullbackBars=12; InpTPR=0.0; InpExitOnRegimeFlip="true"; InpMaxHoldBars=600
+    InpSLATR=2.5; InpTrailATR=4.0; InpBreakevenR=0.5; InpLockGapR=1.5; InpPullbackBars=0; InpTPR=0.0; InpExitOnRegimeFlip="true"; InpMaxHoldBars=600
     InpMaxSpreadPts=60; InpStartHour=1; InpEndHour=22; InpFridayFilter="true"; InpFridayCutHour=19; InpSlippagePts=30
     InpNewsFilter="true"; InpNewsBefore=30; InpNewsAfter=30; InpNewsCurrency="USD"
-    InpShowPanel="false"; InpPanelX=12; InpPanelY=28
+    InpShowPanel="false"; InpPanelX=12; InpPanelY=28; InpChartColors="false"; InpWatermark="false"
   }
 }
 
