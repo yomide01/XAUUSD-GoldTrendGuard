@@ -22,6 +22,7 @@
 
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
+#include <Canvas\Canvas.mqh>
 
 enum ENUM_DIR_MODE
   {
@@ -84,6 +85,8 @@ input group "Dashboard"
 input bool             InpShowPanel       = true;       // Show Dashboard
 input int              InpPanelX          = 12;         // Position X
 input int              InpPanelY          = 28;         // Position Y
+input bool             InpChartColors     = true;       // Green/Red Candles
+input bool             InpWatermark       = true;       // Show Watermark
 
 //--- globals
 CTrade         g_trade;
@@ -103,6 +106,7 @@ const string   DP = "GTG_D_";
 bool           g_dashOn        = false;
 bool           g_dashCollapsed = false;
 uint           g_dashLastMs    = 0;
+uint           g_dashToggleMs  = 0;
 double         g_dashAtr       = 0.0;
 int            g_dashRegime    = 0;
 double         g_dashAdx       = 0.0;
@@ -172,6 +176,8 @@ int OnInit()
      {
       g_chartFg = ChartGetInteger(0, CHART_FOREGROUND);
       ChartSetInteger(0, CHART_FOREGROUND, false);   // keep candles behind the panel
+      ChartStyleApply();
+      WmDraw(true);
       EventSetTimer(1);
       DashUpdate(true);
      }
@@ -185,7 +191,7 @@ void OnDeinit(const int reason)
    if(g_hMA  != INVALID_HANDLE) IndicatorRelease(g_hMA);
    if(g_hADXD1 != INVALID_HANDLE) IndicatorRelease(g_hADXD1);
    EventKillTimer();
-   if(g_dashOn) { DashDestroy(); ChartSetInteger(0, CHART_FOREGROUND, g_chartFg); }
+   if(g_dashOn) { DashDestroy(); WmDestroy(); ChartStyleRestore(); ChartSetInteger(0, CHART_FOREGROUND, g_chartFg); }
    Comment("");
   }
 
@@ -222,14 +228,12 @@ void OnTick()
 //+------------------------------------------------------------------+
 void OnTimer() { DashUpdate(true); }
 
+// the collapse button is read by polling its pressed state inside DashUpdate, because the
+// Strategy Tester does not deliver chart events to an EA - this handler only speeds it up live
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
   {
-   if(id == CHARTEVENT_OBJECT_CLICK && sparam == DP + "btn")
-     {
-      g_dashCollapsed = !g_dashCollapsed;
-      DashDestroy();
-      DashUpdate(true);
-     }
+   if(id == CHARTEVENT_OBJECT_CLICK && sparam == DP + "btn") DashUpdate(true);
+   if(id == CHARTEVENT_CHART_CHANGE) { WmDraw(false); DashUpdate(true); }
   }
 
 //+------------------------------------------------------------------+
@@ -783,10 +787,10 @@ string FmtCountdown(int secs)
 //+------------------------------------------------------------------+
 //| On-chart dashboard (display only - never affects trading logic)  |
 //+------------------------------------------------------------------+
-#define D_W        300
+#define D_W        260
 #define D_PAD      14
 #define D_ROW      19
-#define D_H_FULL   577   // expanded panel height (header 54 + sections 114+95+182+106 + footer 26)
+#define D_H_FULL   504   // expanded panel height (header 54 + sections 112+66+142+106 + footer 24)
 #define C_BG       C'16,20,27'
 #define C_HEAD     C'23,28,37'
 #define C_LINE     C'40,47,60'
@@ -851,6 +855,7 @@ void DButton(string id, int x, int y, int w, int h, string txt)
       ObjectSetString (0, n, OBJPROP_FONT, "Segoe UI Semibold");
       ObjectSetInteger(0, n, OBJPROP_FONTSIZE, 9);
       ObjectSetString (0, n, OBJPROP_TOOLTIP, "Collapse / expand");
+      ObjectSetInteger(0, n, OBJPROP_ZORDER, 100);   // above the watermark for clicks
      }
    ObjectSetInteger(0, n, OBJPROP_XDISTANCE, x);
    ObjectSetInteger(0, n, OBJPROP_YDISTANCE, y);
@@ -864,6 +869,92 @@ void DButton(string id, int x, int y, int w, int h, string txt)
   }
 
 void DashDestroy() { ObjectsDeleteAll(0, DP); ChartRedraw(0); }
+
+//+------------------------------------------------------------------+
+//| Chart style: green / red candles while the EA is attached         |
+//| (the chart's own colours are restored when the EA is removed)     |
+//+------------------------------------------------------------------+
+long g_csSaved[6];
+bool g_csDone = false;
+
+void ChartStyleApply()
+  {
+   if(!InpChartColors) return;
+   g_csSaved[0] = ChartGetInteger(0, CHART_COLOR_CANDLE_BULL);
+   g_csSaved[1] = ChartGetInteger(0, CHART_COLOR_CANDLE_BEAR);
+   g_csSaved[2] = ChartGetInteger(0, CHART_COLOR_CHART_UP);
+   g_csSaved[3] = ChartGetInteger(0, CHART_COLOR_CHART_DOWN);
+   g_csSaved[4] = ChartGetInteger(0, CHART_COLOR_CHART_LINE);
+   g_csSaved[5] = ChartGetInteger(0, CHART_MODE);
+   g_csDone = true;
+   ChartSetInteger(0, CHART_MODE, CHART_CANDLES);
+   ChartSetInteger(0, CHART_COLOR_CANDLE_BULL, C'38,166,91');
+   ChartSetInteger(0, CHART_COLOR_CHART_UP,    C'38,166,91');
+   ChartSetInteger(0, CHART_COLOR_CANDLE_BEAR, C'229,57,53');
+   ChartSetInteger(0, CHART_COLOR_CHART_DOWN,  C'229,57,53');
+   ChartSetInteger(0, CHART_COLOR_CHART_LINE,  C'38,166,91');
+  }
+
+void ChartStyleRestore()
+  {
+   if(!g_csDone) return;
+   ChartSetInteger(0, CHART_COLOR_CANDLE_BULL, g_csSaved[0]);
+   ChartSetInteger(0, CHART_COLOR_CANDLE_BEAR, g_csSaved[1]);
+   ChartSetInteger(0, CHART_COLOR_CHART_UP,    g_csSaved[2]);
+   ChartSetInteger(0, CHART_COLOR_CHART_DOWN,  g_csSaved[3]);
+   ChartSetInteger(0, CHART_COLOR_CHART_LINE,  g_csSaved[4]);
+   ChartSetInteger(0, CHART_MODE,              g_csSaved[5]);
+   g_csDone = false;
+  }
+
+//+------------------------------------------------------------------+
+//| Watermark "GTG by AAT" drawn behind the candles (semi-transparent)|
+//| GTG in gold; AAT in black with a thin gold edge so it is visible  |
+//| on dark chart backgrounds too.                                    |
+//+------------------------------------------------------------------+
+CCanvas g_wm;
+bool    g_wmOn = false;
+int     g_wmW = 0, g_wmH = 0;
+
+void WmDestroy() { if(g_wmOn) { g_wm.Destroy(); g_wmOn = false; } }
+
+void WmDraw(bool force)
+  {
+   if(!InpWatermark) return;
+   int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS), h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS, 0);
+   if(w < 100 || h < 100) return;
+   if(!force && g_wmOn && w == g_wmW && h == g_wmH) return;
+   WmDestroy();
+   if(!g_wm.CreateBitmapLabel(0, 0, "GTG_WM", 0, 0, w, h, COLOR_FORMAT_ARGB_NORMALIZE)) return;
+   g_wmOn = true; g_wmW = w; g_wmH = h;
+   ObjectSetInteger(0, "GTG_WM", OBJPROP_BACK, true);
+   ObjectSetInteger(0, "GTG_WM", OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, "GTG_WM", OBJPROP_HIDDEN, true);
+   ObjectSetInteger(0, "GTG_WM", OBJPROP_ZORDER, -100);
+   ObjectSetString (0, "GTG_WM", OBJPROP_TOOLTIP, "\n");
+   g_wm.Erase(0);
+
+   int big = (int)MathMax(36, MathMin(w / 5, h / 3));           // "GTG" letter height in pixels
+   int sml = (int)MathMax(16, big * 0.36);                       // "by AAT" letter height
+   int cx = w / 2, cy = h / 2 - big / 6;
+   uint gold    = ColorToARGB(C'212,175,55', 70);
+   uint goldEdge= ColorToARGB(C'212,175,55', 110);
+   uint black   = ColorToARGB(clrBlack, 200);
+
+   g_wm.FontSet("Arial Black", -big * 10);
+   g_wm.TextOut(cx, cy, "GTG", gold, TA_CENTER | TA_VCENTER);
+
+   g_wm.FontSet("Segoe UI Semibold", -sml * 10);
+   int byW = g_wm.TextWidth("by "), aatW = g_wm.TextWidth("AAT");
+   int lx = cx - (byW + aatW) / 2, ly = cy + big / 2 + sml / 2 + 4;
+   g_wm.TextOut(lx, ly, "by ", gold, TA_LEFT | TA_VCENTER);
+   int ax = lx + byW;
+   for(int dx = -1; dx <= 1; dx++)                                // thin gold edge around "AAT"
+      for(int dy = -1; dy <= 1; dy++)
+         if(dx != 0 || dy != 0) g_wm.TextOut(ax + dx, ly + dy, "AAT", goldEdge, TA_LEFT | TA_VCENTER);
+   g_wm.TextOut(ax, ly, "AAT", black, TA_LEFT | TA_VCENTER);
+   g_wm.Update();
+  }
 
 string FmtNum(double v, int digits = 2)
   {
@@ -911,155 +1002,139 @@ void DBar(string id, int x, int y, double frac)
 void DashUpdate(bool force)
   {
    if(!g_dashOn) return;
+
+   //--- collapse button: read its pressed state (works in the Strategy Tester too)
+   string bn = DP + "btn";
+   if(ObjectFind(0, bn) >= 0 && ObjectGetInteger(0, bn, OBJPROP_STATE) != 0)
+     {
+      ObjectSetInteger(0, bn, OBJPROP_STATE, false);
+      uint tnow = GetTickCount();
+      if(tnow - g_dashToggleMs > 400)                              // debounce: one click = one toggle
+        {
+         g_dashToggleMs  = tnow;
+         g_dashCollapsed = !g_dashCollapsed;
+         PrintFormat("Dashboard %s", g_dashCollapsed ? "collapsed" : "expanded");
+         ObjectsDeleteAll(0, DP);
+        }
+      force = true;
+     }
+
    uint now = GetTickCount();
    if(!force && now - g_dashLastMs < 250) return;
    g_dashLastMs = now;
+   WmDraw(false);                                                // redraw watermark if the chart was resized
 
    int x = InpPanelX, y0 = InpPanelY;
    string tfName = StringSubstr(EnumToString(InpSignalTF), 7);
 
    //--- status
-   bool halted = GlobalVariableCheck(g_gvHalt) && GlobalVariableGet(g_gvHalt) > 0.5;
+   bool halted  = GlobalVariableCheck(g_gvHalt) && GlobalVariableGet(g_gvHalt) > 0.5;
    bool algoOff = !MQLInfoInteger(MQL_TESTER) &&
                   (!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED));
    int  nPos = CountPositions();
    string newsNow;
    bool newsBlock = NewsBlocked(newsNow);
    string st; color sc;
-   if(halted)               { st = "HALTED";   sc = C_RED;   }
-   else if(g_dayBlocked)    { st = "PAUSED";   sc = C_AMBER; }
-   else if(algoOff)         { st = "ALGO OFF"; sc = C_AMBER; }
-   else if(nPos > 0)        { st = "IN TRADE"; sc = C_GOLD;  }
-   else if(newsBlock)       { st = "NEWS";     sc = C_AMBER; }
-   else if(!EntryWindowOpen()) { st = "STANDBY"; sc = C_MUTED; }
-   else                     { st = "ACTIVE";   sc = C_GREEN; }
+   if(halted)                  { st = "HALTED";   sc = C_RED;   }
+   else if(g_dayBlocked)       { st = "PAUSED";   sc = C_AMBER; }
+   else if(algoOff)            { st = "ALGO OFF"; sc = C_AMBER; }
+   else if(nPos > 0)           { st = "IN TRADE"; sc = C_GOLD;  }
+   else if(newsBlock)          { st = "NEWS";     sc = C_AMBER; }
+   else if(!EntryWindowOpen()) { st = "STANDBY";  sc = C_MUTED; }
+   else                        { st = "ACTIVE";   sc = C_GREEN; }
 
-   //--- frame + header (created first so it is drawn underneath)
+   //--- frame + header
    DRect("bg", x, y0, D_W, g_dashCollapsed ? 44 : D_H_FULL, C_BG, C_LINE);
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("v1.20  |  %s  |  %s", _Symbol, tfName), C_MUTED, 8);
-   int pillW = 70, pillX = x + D_W - D_PAD - 24 - 6 - pillW;
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.20", _Symbol, tfName), C_MUTED, 8);
+   int pillW = 64, pillX = x + D_W - D_PAD - 22 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
-   DButton("btn", x + D_W - D_PAD - 24, y0 + 12, 24, 20, g_dashCollapsed ? "+" : "-");
-
+   DButton("btn", x + D_W - D_PAD - 22, y0 + 12, 22, 20, g_dashCollapsed ? "+" : "-");
    if(g_dashCollapsed) { ChartRedraw(0); return; }
 
-   string cur  = AccountInfoString(ACCOUNT_CURRENCY);
    double bal  = AccountInfoDouble(ACCOUNT_BALANCE);
    double eq   = AccountInfoDouble(ACCOUNT_EQUITY);
    double peak = MathMax(GlobalVariableGet(g_gvPeak), eq);
    double dd   = (peak > 0 && eq > 0) ? (peak - eq) / peak * 100.0 : 0.0;
    int y = y0 + 54;
 
-   //--- ACCOUNT
+   //--- ACCOUNT  (24 + 4 rows + bar 12 = 112)
    y = DSection("s1", x, y, "ACCOUNT");
-   DRow("bal", x, y, "Balance", FmtNum(bal) + " " + cur, C_TEXT);                    y += D_ROW;
-   DRow("eq",  x, y, "Equity",  FmtNum(eq) + " " + cur, C_TEXT);                     y += D_ROW;
-   DRow("fl",  x, y, "Floating P/L", FmtSigned(eq - bal) + " " + cur, PnlColor(eq - bal)); y += D_ROW;
-   DRow("dd",  x, y, "Drawdown", StringFormat("%.2f%%  /  %.1f%%", dd, InpMaxDDPct), dd > 0.005 ? C_TEXT : C_MUTED); y += D_ROW;
-   DBar("ddb", x, y, InpMaxDDPct > 0 ? dd / InpMaxDDPct : 0.0);                       y += 14;
+   DRow("bal", x, y, "Balance",  FmtNum(bal), C_TEXT);                                 y += D_ROW;
+   DRow("eq",  x, y, "Equity",   FmtNum(eq),  C_TEXT);                                 y += D_ROW;
+   DRow("fl",  x, y, "Floating", FmtSigned(eq - bal), PnlColor(eq - bal));             y += D_ROW;
+   DRow("dd",  x, y, "Drawdown", StringFormat("%.1f%% / %.0f%%", dd, InpMaxDDPct), dd > 0.05 ? C_TEXT : C_MUTED); y += D_ROW;
+   DBar("ddb", x, y, InpMaxDDPct > 0 ? dd / InpMaxDDPct : 0.0);                        y += 12;
 
-   //--- TODAY
+   //--- TODAY  (24 + 2 rows + 4 = 66)
    y = DSection("s2", x, y, "TODAY");
-   double closedPL = ClosedTodayPL();                                   // realised today, incl. swap
-   double dayPct   = g_dayStartEq > 0 ? (eq - g_dayStartEq) / g_dayStartEq * 100.0 : 0.0;   // equity change (daily-loss guard)
-   double closedPct = bal > 0 ? closedPL / (bal - closedPL) * 100.0 : 0.0;
-   DRow("dpl", x, y, "Closed Today", StringFormat("%s %s  (%s%%)", FmtSigned(closedPL), cur, FmtSigned(closedPct)), PnlColor(closedPL)); y += D_ROW;
+   double closedPL = ClosedTodayPL();
+   DRow("dpl", x, y, "Closed P/L", FmtSigned(closedPL), PnlColor(closedPL));           y += D_ROW;
    DRow("dtr", x, y, "Trades", StringFormat("%d / %d", g_tradesToday, InpMaxTradesPerDay),
-        g_tradesToday >= InpMaxTradesPerDay ? C_AMBER : C_TEXT);                      y += D_ROW;
-   double used = (InpDailyLossPct > 0 && dayPct < 0) ? -dayPct / InpDailyLossPct : 0.0;
-   DRow("dll", x, y, "Daily Loss Limit", StringFormat("%.0f%% used  /  %.1f%%", MathMin(used, 1.0) * 100.0, InpDailyLossPct), C_TEXT); y += D_ROW;
-   DBar("dlb", x, y, used);                                                            y += 14;
+        g_tradesToday >= InpMaxTradesPerDay ? C_AMBER : C_TEXT);                       y += D_ROW + 4;
 
-   //--- MARKET
+   //--- MARKET  (24 + 6 rows + 4 = 142)
    y = DSection("s3", x, y, "MARKET");
-   //--- daily trend shown with the actual reasons the EA uses (last closed daily bar)
-   string trend = g_dashRegime > 0 ? "LONGS ONLY" : (g_dashRegime < 0 ? "SHORTS ONLY" : "NO TRADES");
-   color  tc    = g_dashRegime > 0 ? C_GREEN : (g_dashRegime < 0 ? C_RED : C_MUTED);
-   double d1c   = iClose(_Symbol, PERIOD_D1, 1);
+   string bias = g_dashRegime > 0 ? "BUY ONLY" : (g_dashRegime < 0 ? "SELL ONLY" : "NO TRADE");
+   color  bc   = g_dashRegime > 0 ? C_GREEN : (g_dashRegime < 0 ? C_RED : C_MUTED);
+   if(InpMinDailyADX > 0.0 && g_dashAdx > 0.0 && g_dashAdx < InpMinDailyADX && g_dashRegime != 0) { bias = "WEAK TREND"; bc = C_AMBER; }
+   double d1c = iClose(_Symbol, PERIOD_D1, 1), d1n = iClose(_Symbol, PERIOD_D1, 1 + InpMomentumDays);
    double smaB[]; double sma = (g_hMA != INVALID_HANDLE && CopyBuffer(g_hMA, 0, 1, 1, smaB) == 1) ? smaB[0] : 0.0;
-   double d1n   = iClose(_Symbol, PERIOD_D1, 1 + InpMomentumDays);
-   string smaTxt = "-", momTxt = "-", adxTxt = "-";
-   color  smaC = C_MUTED, momC = C_MUTED, adxC = C_MUTED;
-   if(sma > 0.0 && d1c > 0.0)
-     {
-      double p = (d1c / sma - 1.0) * 100.0;
-      smaTxt = StringFormat("%s%.1f%% %s", p >= 0 ? "+" : "", p, p >= 0 ? "above" : "below");
-      smaC   = p >= 0 ? C_GREEN : C_RED;
-     }
-   if(d1n > 0.0 && d1c > 0.0)
-     {
-      double m = (d1c / d1n - 1.0) * 100.0;
-      momTxt = StringFormat("%s%.1f%%", m >= 0 ? "+" : "", m);
-      momC   = m >= 0 ? C_GREEN : C_RED;
-     }
-   if(g_dashAdx > 0.0)
-     {
-      bool weak = InpMinDailyADX > 0.0 && g_dashAdx < InpMinDailyADX;
-      adxTxt = StringFormat("%.0f  %s", g_dashAdx, weak ? "(too weak)" : "(ok)");
-      adxC   = weak ? C_AMBER : C_TEXT;
-      if(weak && g_dashRegime != 0) { trend = "PAUSED (WEAK)"; tc = C_AMBER; }
-     }
-   long   spr   = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
-   DRow("tr",  x, y, "Daily Trend Bias", trend, tc);                                    y += D_ROW;
-   DRow("sma", x, y, StringFormat("Price vs %d-Day Avg", InpRegimeMA), smaTxt, smaC);  y += D_ROW;
-   DRow("mom", x, y, StringFormat("%d-Day Change", InpMomentumDays), momTxt, momC);    y += D_ROW;
-   DRow("adx", x, y, "Trend Strength (ADX)", adxTxt, adxC);                            y += D_ROW;
-   DRow("atr", x, y, StringFormat("ATR (%d)", InpATRPeriod), g_dashAtr > 0 ? DoubleToString(g_dashAtr, _Digits) : "-", C_TEXT); y += D_ROW;
-   DRow("spr", x, y, "Spread", StringFormat("%d pts", (int)spr),
-        (InpMaxSpreadPts > 0 && spr > InpMaxSpreadPts) ? C_RED : C_TEXT);              y += D_ROW;
-   bool open = EntryWindowOpen();
-   DRow("ses", x, y, "Session", open ? "OPEN" : "CLOSED", open ? C_GREEN : C_MUTED);  y += D_ROW;
-   string newsTxt; color newsC;
-   datetime nt; string nn;
-   if(!InpNewsFilter)                       { newsTxt = "OFF";            newsC = C_MUTED; }
-   else if(MQLInfoInteger(MQL_TESTER))      { newsTxt = "N/A IN TESTER";  newsC = C_MUTED; }
-   else if(!g_newsOk)                       { newsTxt = "NO DATA";        newsC = C_AMBER; }
-   else if(newsBlock)                       { newsTxt = "BLOCKED  " + ShortText(newsNow, 16); newsC = C_AMBER; }
-   else if(NewsNext(nt, nn))                { newsTxt = ShortText(nn, 16) + "  in " + FmtCountdown((int)(nt - TimeTradeServer())); newsC = C_TEXT; }
-   else                                     { newsTxt = "NONE (7 DAYS)";  newsC = C_MUTED; }
-   DRow("nws", x, y, "News", newsTxt, newsC);                                          y += D_ROW + 6;
+   double pS = (sma > 0 && d1c > 0) ? (d1c / sma - 1.0) * 100.0 : 0.0;
+   double pM = (d1n > 0 && d1c > 0) ? (d1c / d1n - 1.0) * 100.0 : 0.0;
+   long   spr = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
+   string ses = EntryWindowOpen() ? "OPEN" : "CLOSED";
+   color  sesC = EntryWindowOpen() ? C_GREEN : C_MUTED;
+   if(newsBlock) { ses = "NEWS"; sesC = C_AMBER; }
+   DRow("tr",  x, y, "Bias", bias, bc);                                                y += D_ROW;
+   DRow("sma", x, y, StringFormat("vs %dD avg", InpRegimeMA), sma > 0 ? StringFormat("%+.1f%%", pS) : "-", pS >= 0 ? C_GREEN : C_RED); y += D_ROW;
+   DRow("mom", x, y, StringFormat("%dD change", InpMomentumDays), d1n > 0 ? StringFormat("%+.1f%%", pM) : "-", pM >= 0 ? C_GREEN : C_RED); y += D_ROW;
+   DRow("adx", x, y, "ADX", g_dashAdx > 0 ? StringFormat("%.0f", g_dashAdx) : "-",
+        (InpMinDailyADX > 0 && g_dashAdx < InpMinDailyADX) ? C_AMBER : C_TEXT);        y += D_ROW;
+   DRow("spr", x, y, "Spread", StringFormat("%d", (int)spr), (InpMaxSpreadPts > 0 && spr > InpMaxSpreadPts) ? C_RED : C_TEXT); y += D_ROW;
+   DRow("ses", x, y, "Session", ses, sesC);                                            y += D_ROW + 4;
 
-   //--- POSITION
+   //--- POSITION  (24 + 4 rows + 6 = 106)
    y = DSection("s4", x, y, "POSITION");
-   string side = "FLAT", entry = "-", pnl = "-", rmul = "-";
-   color sideC = C_MUTED, pnlC = C_MUTED, rC = C_MUTED;
+   string side = "FLAT", ent = "-", stp = "-", pnl = "-";
+   color sideC = C_MUTED, pnlC = C_MUTED;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
      {
       if(!g_pos.SelectByIndex(i) || g_pos.Symbol() != _Symbol || g_pos.Magic() != InpMagic) continue;
       bool isLong = g_pos.PositionType() == POSITION_TYPE_BUY;
-      side  = StringFormat("%s  %.2f lots", isLong ? "BUY" : "SELL", g_pos.Volume());
+      side  = StringFormat("%s %.2f", isLong ? "BUY" : "SELL", g_pos.Volume());
       sideC = isLong ? C_GREEN : C_RED;
-      entry = DoubleToString(g_pos.PriceOpen(), _Digits) + "  /  " +
-              (g_pos.StopLoss() > 0 ? DoubleToString(g_pos.StopLoss(), _Digits) : "-");
+      ent   = DoubleToString(g_pos.PriceOpen(), _Digits);
+      stp   = g_pos.StopLoss() > 0 ? DoubleToString(g_pos.StopLoss(), _Digits) : "-";
       double p = g_pos.Profit() + g_pos.Swap();
-      pnl  = FmtSigned(p) + " " + cur; pnlC = PnlColor(p);
+      pnl  = FmtSigned(p); pnlC = PnlColor(p);
       string rk = RiskKey(g_pos.Identifier());
       double risk = GlobalVariableCheck(rk) ? GlobalVariableGet(rk) : 0.0;
       if(risk > 0)
         {
          double mv = isLong ? g_pos.PriceCurrent() - g_pos.PriceOpen() : g_pos.PriceOpen() - g_pos.PriceCurrent();
-         rmul = FmtSigned(mv / risk) + " R"; rC = PnlColor(mv);
+         pnl += StringFormat("  (%+.1fR)", mv / risk);
         }
       break;
      }
    if(nPos == 0 && g_pbDir != 0)
      {
-      side  = StringFormat("WAIT %s @ %s", g_pbDir > 0 ? "BUY" : "SELL", DoubleToString(g_pbLevel, _Digits));
+      side  = StringFormat("WAIT %s", g_pbDir > 0 ? "BUY" : "SELL");
+      ent   = DoubleToString(g_pbLevel, _Digits);
       sideC = C_AMBER;
      }
-   DRow("ps",  x, y, "Side", side, sideC);                                             y += D_ROW;
-   DRow("pe",  x, y, "Entry  /  Stop", entry, nPos > 0 ? C_TEXT : C_MUTED);            y += D_ROW;
-   DRow("pp",  x, y, "P/L", pnl, pnlC);                                                y += D_ROW;
-   DRow("pr",  x, y, "R Multiple", rmul, rC);                                          y += D_ROW + 6;
+   DRow("ps", x, y, "Side",  side, sideC);                                             y += D_ROW;
+   DRow("pe", x, y, "Entry", ent, nPos > 0 || g_pbDir != 0 ? C_TEXT : C_MUTED);         y += D_ROW;
+   DRow("pt", x, y, "Stop",  stp, nPos > 0 ? C_TEXT : C_MUTED);                         y += D_ROW;
+   DRow("pp", x, y, "P/L",   pnl, pnlC);                                               y += D_ROW + 6;
 
-   //--- footer
+   //--- footer (24)
    DRect("fl_l", x + D_PAD, y, D_W - 2 * D_PAD, 1, C_LINE, C_LINE);
-   DText("ft", x + D_PAD, y + 7, StringFormat("Server %s   |   Risk %.2f%%   |   #%I64u",
-         TimeToString(TimeCurrent(), TIME_DATE | TIME_MINUTES), InpRiskPct, InpMagic), C_MUTED, 7);
+   DText("ft", x + D_PAD, y + 7, StringFormat("Risk %.1f%%  |  %s  |  %s", InpRiskPct, AccountInfoString(ACCOUNT_CURRENCY),
+         TimeToString(TimeCurrent(), TIME_MINUTES)), C_MUTED, 7);
    ChartRedraw(0);
   }
 
