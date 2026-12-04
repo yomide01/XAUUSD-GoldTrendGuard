@@ -17,7 +17,7 @@
 //|   - NO grid, NO martingale, NO averaging down. Every trade has SL |
 //+------------------------------------------------------------------+
 #property copyright   "GoldTrendGuard"
-#property version     "1.21"
+#property version     "1.22"
 #property description "Trend-following XAUUSD EA: D1 regime filter + H1 Donchian breakout, ATR stops, chandelier trail, hard risk limits. No grid/martingale."
 
 #include <Trade\Trade.mqh>
@@ -100,7 +100,8 @@ double         g_dayStartEq= 0.0;
 int            g_tradesToday = 0;
 bool           g_dayBlocked  = false;
 double         g_closedToday = 0.0;      // realised P/L of this EA today (kept up to date by OnTradeTransaction)
-string         g_gvDayBlk;
+string         g_gvDayBlk, g_gvBalChk;
+bool           g_chartOn       = false;   // a visible chart exists (live or visual test)
 string         g_gvPeak, g_gvHalt;
 
 //--- dashboard state
@@ -164,8 +165,10 @@ int OnInit()
    g_gvDayBlk = StringFormat("GTG_%I64d_%s_%I64u_dayblk", login, _Symbol, InpMagic);
    if(MQLInfoInteger(MQL_TESTER)) GlobalVariableDel(g_gvDayBlk);
    g_dayKey = -1;                    // force today's numbers to be rebuilt from history
-   if(MQLInfoInteger(MQL_TESTER)) { GlobalVariableDel(g_gvPeak); GlobalVariableDel(g_gvHalt); }
+   g_gvBalChk = StringFormat("GTG_%I64d_%s_%I64u_balchk", login, _Symbol, InpMagic);
+   if(MQLInfoInteger(MQL_TESTER)) { GlobalVariableDel(g_gvPeak); GlobalVariableDel(g_gvHalt); GlobalVariableDel(g_gvBalChk); }
    if(!GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
+   CatchUpBalanceOps();              // deposits / withdrawals made while the EA was not running
 
    //--- log symbol economics so tick-value anomalies are visible
    double p1 = 0.0, ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
@@ -175,16 +178,17 @@ int OnInit()
                   SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE), SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE),
                   p1, AccountInfoString(ACCOUNT_CURRENCY));
 
-   g_dashOn = InpShowPanel && !MQLInfoInteger(MQL_OPTIMIZATION) &&
-              !(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_VISUAL_MODE));
-   if(g_dashOn)
+   // a visible chart exists (live, or a visual test): style it independently of the dashboard switch
+   g_chartOn = !MQLInfoInteger(MQL_OPTIMIZATION) && !(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_VISUAL_MODE));
+   g_dashOn  = InpShowPanel && g_chartOn;
+   if(g_chartOn)
      {
       g_chartFg = ChartGetInteger(0, CHART_FOREGROUND);
-      ChartSetInteger(0, CHART_FOREGROUND, false);   // keep candles behind the panel
+      ChartSetInteger(0, CHART_FOREGROUND, false);   // keep candles in front of the watermark / behind the panel
       ChartStyleApply();
       WmDraw(true);
       EventSetTimer(1);
-      DashUpdate(true);
+      if(g_dashOn) DashUpdate(true);
      }
    return INIT_SUCCEEDED;
   }
@@ -196,7 +200,8 @@ void OnDeinit(const int reason)
    if(g_hMA  != INVALID_HANDLE) IndicatorRelease(g_hMA);
    if(g_hADXD1 != INVALID_HANDLE) IndicatorRelease(g_hADXD1);
    EventKillTimer();
-   if(g_dashOn) { DashDestroy(); WmDestroy(); ChartStyleRestore(); ChartSetInteger(0, CHART_FOREGROUND, g_chartFg); }
+   if(g_chartOn) { DashDestroy(); WmDestroy(); ChartStyleRestore(); ChartSetInteger(0, CHART_FOREGROUND, g_chartFg); }
+   if(!MQLInfoInteger(MQL_TESTER)) GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());   // balance ops after this are caught next start
    Comment("");
   }
 
@@ -247,6 +252,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest 
       double amt = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);   // + deposit, - withdrawal
       if(GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, MathMax(0.0, GlobalVariableGet(g_gvPeak) + amt));
       g_dayStartEq += amt;
+      if(!MQLInfoInteger(MQL_TESTER)) GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());   // never counted twice
       PrintFormat("Balance operation %.2f: drawdown and daily baselines adjusted", amt);
       return;
      }
@@ -419,8 +425,7 @@ bool CanTradeNow()
 void CheckEntry(double atr, int regime)
   {
    if(regime == 0) return;
-   if(InpDirection == DIR_LONG_ONLY  && regime < 0) return;
-   if(InpDirection == DIR_SHORT_ONLY && regime > 0) return;
+   // direction limits are applied through upOk / dnOk below (regime 2 = both directions allowed)
    if(g_tradesToday >= InpMaxTradesPerDay) return;
    if(!EntryWindowOpen() || !CanTradeNow()) return;
    if(InpMinATRPoints > 0 && atr < InpMinATRPoints * _Point) return;
@@ -753,22 +758,30 @@ void PullbackTick()
   }
 
 //+------------------------------------------------------------------+
-//| Profit/loss of trades CLOSED today (server day), incl. swap        |
+//| Deposits / withdrawals made while the EA was not running (MT5     |
+//| closed, weekend, EA removed): shift the drawdown baseline so a    |
+//| withdrawal is never mistaken for a trading loss.                   |
 //+------------------------------------------------------------------+
-double ClosedTodayPL()
+void CatchUpBalanceOps()
   {
-   datetime dayStart = iTime(_Symbol, PERIOD_D1, 0);
-   if(dayStart == 0 || !HistorySelect(dayStart, TimeCurrent() + 60)) return 0.0;
+   if(MQLInfoInteger(MQL_TESTER) || !GlobalVariableCheck(g_gvBalChk)) return;
+   datetime from = (datetime)GlobalVariableGet(g_gvBalChk);
+   datetime to   = TimeTradeServer() + 60;
+   if(from <= 0 || !HistorySelect(from, to)) return;
    double sum = 0.0;
    for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
      {
       ulong d = HistoryDealGetTicket(i);
-      if(d == 0 || HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol || (ulong)HistoryDealGetInteger(d, DEAL_MAGIC) != InpMagic) continue;
-      long e = HistoryDealGetInteger(d, DEAL_ENTRY);
-      if(e != DEAL_ENTRY_OUT && e != DEAL_ENTRY_OUT_BY) continue;
-      sum += HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + HistoryDealGetDouble(d, DEAL_COMMISSION);
+      if(d == 0 || HistoryDealGetInteger(d, DEAL_TYPE) != DEAL_TYPE_BALANCE) continue;
+      if((datetime)HistoryDealGetInteger(d, DEAL_TIME) <= from) continue;
+      sum += HistoryDealGetDouble(d, DEAL_PROFIT);
      }
-   return sum;
+   if(sum != 0.0)
+     {
+      GlobalVariableSet(g_gvPeak, MathMax(0.0, GlobalVariableGet(g_gvPeak) + sum));
+      PrintFormat("Balance operations while the EA was off: %.2f - drawdown baseline adjusted", sum);
+     }
+   GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());
   }
 
 //+------------------------------------------------------------------+
@@ -824,30 +837,6 @@ bool NewsBlocked(string &name)
    return false;
   }
 
-// next upcoming high-impact event; false if none loaded
-bool NewsNext(datetime &t, string &name)
-  {
-   t = 0; name = "";
-   datetime now = TimeTradeServer();
-   for(int i = 0; i < ArraySize(g_newsTimes); i++)
-      if(g_newsTimes[i] > now && (t == 0 || g_newsTimes[i] < t))
-        { t = g_newsTimes[i]; name = g_newsNames[i]; }
-   return t > 0;
-  }
-
-string ShortText(string s, int maxLen)
-  {
-   return StringLen(s) <= maxLen ? s : StringSubstr(s, 0, maxLen - 2) + "..";
-  }
-
-string FmtCountdown(int secs)
-  {
-   if(secs < 0) secs = 0;
-   int d = secs / 86400, h = (secs % 86400) / 3600, m = (secs % 3600) / 60;
-   if(d > 0) return StringFormat("%dd %dh", d, h);
-   if(h > 0) return StringFormat("%dh %02dm", h, m);
-   return StringFormat("%dm", m);
-  }
 
 //+------------------------------------------------------------------+
 //| On-chart dashboard (display only - never affects trading logic)  |
@@ -1113,7 +1102,7 @@ void DashUpdate(bool force)
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.21", _Symbol, tfName), C_MUTED, 8);
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.22", _Symbol, tfName), C_MUTED, 8);
    int pillW = 64, pillX = x + D_W - D_PAD - 22 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
