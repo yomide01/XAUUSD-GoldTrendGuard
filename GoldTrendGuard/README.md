@@ -31,6 +31,9 @@ The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA
 
 **Expect a win rate of about 50%, and about 1 trade in 5 closing near breakeven. Don't expect an 80–90% win rate.**
 
+## v1.23 (4 Dec 2026)
+- First run on an account now starts the balance-operation record immediately, so a withdrawal during a crash before the first clean shutdown is still caught.
+
 ## v1.22 (4 Dec 2026): second review fixes
 - **Short Only bug:** with both regime filters switched off, "Short Only" blocked every trade. The direction limits now live in one place, so it works.
 - **Offline withdrawals:** deposits or withdrawals made while MT5 was closed or the EA was off are picked up from the account history at the next start, and the drawdown baseline is adjusted.

@@ -17,7 +17,7 @@
 //|   - NO grid, NO martingale, NO averaging down. Every trade has SL |
 //+------------------------------------------------------------------+
 #property copyright   "GoldTrendGuard"
-#property version     "1.22"
+#property version     "1.23"
 #property description "Trend-following XAUUSD EA: D1 regime filter + H1 Donchian breakout, ATR stops, chandelier trail, hard risk limits. No grid/martingale."
 
 #include <Trade\Trade.mqh>
@@ -169,6 +169,8 @@ int OnInit()
    if(MQLInfoInteger(MQL_TESTER)) { GlobalVariableDel(g_gvPeak); GlobalVariableDel(g_gvHalt); GlobalVariableDel(g_gvBalChk); }
    if(!GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
    CatchUpBalanceOps();              // deposits / withdrawals made while the EA was not running
+   if(!MQLInfoInteger(MQL_TESTER) && !GlobalVariableCheck(g_gvBalChk))
+      GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());   // first run: start the record now, not at shutdown
 
    //--- log symbol economics so tick-value anomalies are visible
    double p1 = 0.0, ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
@@ -1102,7 +1104,7 @@ void DashUpdate(bool force)
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.22", _Symbol, tfName), C_MUTED, 8);
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.23", _Symbol, tfName), C_MUTED, 8);
    int pillW = 64, pillX = x + D_W - D_PAD - 22 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
