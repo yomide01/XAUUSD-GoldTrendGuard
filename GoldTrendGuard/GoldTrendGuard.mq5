@@ -3,22 +3,23 @@
 //|  XAUUSD trend-following Expert Advisor for MetaTrader 5           |
 //|                                                                  |
 //|  Strategy (evidence-based core, see reports/ in project folder):  |
-//|   - Regime filter on D1: close vs SMA(200) + N-day momentum       |
-//|     and daily ADX(14) >= Min Daily ADX (strong daily trend)       |
-//|   - Entry: fresh Donchian channel breakout on signal TF (H1)      |
-//|     optional tight-range filter (Max Range Width, off by default) |
-//|   - Breakeven checked every tick (default +0.75R)                 |
-//|     in the direction of the regime, on closed bars only           |
-//|   - Initial stop: ATR x multiplier; optional fixed R target       |
-//|   - Exit: chandelier ATR trail, breakeven, regime-flip exit       |
+//|   - Daily bias: close vs SMA(200) + 50-day momentum, and daily    |
+//|     ADX(14) >= Min Daily ADX (trend strong enough to trade)       |
+//|   - Entry: fresh H1 Donchian(20) breakout in the bias direction,  |
+//|     judged on CLOSED bars; retried within the bar if spread or    |
+//|     news blocked the first attempt                                |
+//|   - Stop: 2.5 x ATR(14). Breakeven at +0.75R and a profit lock    |
+//|     1.5R behind the best price, both checked every tick; 4 x ATR  |
+//|     chandelier trail on bar close; exit on daily bias flip        |
 //|   - Risk: fixed % of equity per trade, one position at a time     |
-//|   - Circuit breakers: daily loss limit, max drawdown from peak,   |
-//|     spread filter, trading-hours & Friday filters                 |
+//|   - Circuit breakers: daily loss limit (today's losses only),     |
+//|     max drawdown from peak (retries closing until flat),          |
+//|     spread / hours / Friday filters, optional weekend flatten     |
 //|   - NO grid, NO martingale, NO averaging down. Every trade has SL |
 //+------------------------------------------------------------------+
 #property copyright   "GoldTrendGuard"
-#property version     "1.23"
-#property description "Trend-following XAUUSD EA: D1 regime filter + H1 Donchian breakout, ATR stops, chandelier trail, hard risk limits. No grid/martingale."
+#property version     "1.24"
+#property description "XAUUSD trend follower: daily bias + ADX filter, H1 Donchian breakout, ATR stop, breakeven + profit lock, hard risk limits. No grid/martingale."
 
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
@@ -68,12 +69,16 @@ input bool             InpExitOnRegimeFlip= true;       // Exit On Trend Reversa
 input int              InpMaxHoldBars     = 600;        // Max Hold (Bars)
 
 input group "Filters"
-input int              InpMaxSpreadPts    = 60;         // Max Spread (Points)
+input int              InpMaxSpreadPts    = 60;         // Max Spread (cents)
 input int              InpStartHour       = 1;          // Start Hour
 input int              InpEndHour         = 22;         // End Hour
 input bool             InpFridayFilter    = true;       // Friday Filter
-input int              InpFridayCutHour   = 19;         // Friday Close Hour
-input int              InpSlippagePts     = 30;         // Max Slippage (Points)
+input int              InpFridayCutHour   = 19;         // Friday Entry Cutoff Hour
+input bool             InpWeekendFlat     = false;      // Close Trades Before Weekend
+input int              InpWeekendFlatHour = 21;         // Friday Close Hour (if enabled)
+input int              InpSlippagePts     = 30;         // Max Slippage (cents)
+input bool             InpResetHalt       = false;      // Reset Drawdown Halt On Start
+input bool             InpEntryRetry      = true;       // Retry Blocked Entry Within Bar
 
 input group "News Filter"
 input bool             InpNewsFilter      = true;       // News Filter
@@ -102,6 +107,10 @@ bool           g_dayBlocked  = false;
 double         g_closedToday = 0.0;      // realised P/L of this EA today (kept up to date by OnTradeTransaction)
 string         g_gvDayBlk, g_gvBalChk;
 bool           g_chartOn       = false;   // a visible chart exists (live or visual test)
+double         g_openLossStart = 0.0;     // open loss already carried at the start of the day
+bool           g_entryRetry    = false;   // entry blocked by a temporary condition: retry within the bar
+datetime       g_lastRetry     = 0;
+datetime       g_lastFlatTry   = 0;
 string         g_gvPeak, g_gvHalt;
 
 //--- dashboard state
@@ -153,7 +162,7 @@ int OnInit()
    if(g_hADXD1 == INVALID_HANDLE) { Print("iADX failed: ", GetLastError()); return INIT_FAILED; }
 
    g_trade.SetExpertMagicNumber(InpMagic);
-   g_trade.SetDeviationInPoints(InpSlippagePts);
+   g_trade.SetDeviationInPoints((ulong)MathMax(1, MathRound(InpSlippagePts * 0.01 / _Point)));   // cents -> broker points
    g_trade.SetTypeFillingBySymbol(_Symbol);
    g_trade.SetMarginMode();
    g_trade.LogLevel(LOG_LEVEL_ERRORS);
@@ -168,7 +177,14 @@ int OnInit()
    g_gvBalChk = StringFormat("GTG_%I64d_%s_%I64u_balchk", login, _Symbol, InpMagic);
    if(MQLInfoInteger(MQL_TESTER)) { GlobalVariableDel(g_gvPeak); GlobalVariableDel(g_gvHalt); GlobalVariableDel(g_gvBalChk); }
    if(!GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
+   if(InpResetHalt && !MQLInfoInteger(MQL_TESTER))
+     {
+      GlobalVariableDel(g_gvHalt); GlobalVariableDel(g_gvDayBlk);
+      GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
+      Print("Drawdown halt reset by input: peak set to current equity. Set 'Reset Drawdown Halt On Start' back to false.");
+     }
    CatchUpBalanceOps();              // deposits / withdrawals made while the EA was not running
+   CleanStaleKeys();
    if(!MQLInfoInteger(MQL_TESTER) && !GlobalVariableCheck(g_gvBalChk))
       GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());   // first run: start the record now, not at shutdown
 
@@ -217,10 +233,19 @@ void OnTick()
    BreakevenTick();
    PullbackTick();
 
+   WeekendFlat();
+
    datetime bar = iTime(_Symbol, InpSignalTF, 0);
    if(bar == 0) return;
-   if(bar == g_lastBar) return;   // everything below runs once per closed bar
+   if(bar == g_lastBar)
+     {
+      // a signal blocked by spread / news earlier in this bar is retried every 5 seconds
+      if(InpEntryRetry && g_entryRetry && CountPositions() == 0 && TimeCurrent() - g_lastRetry >= 5)
+        { g_lastRetry = TimeCurrent(); CheckEntry(g_dashAtr, g_dashRegime); }
+      return;
+     }
    g_lastBar = bar;
+   g_entryRetry = false;
 
    if(Bars(_Symbol, InpSignalTF) < InpDonchian + InpATRPeriod + 5) return;
 
@@ -272,7 +297,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest 
 void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
   {
    if(id == CHARTEVENT_OBJECT_CLICK && sparam == DP + "btn") DashUpdate(true);
-   if(id == CHARTEVENT_CHART_CHANGE) { WmDraw(false); DashUpdate(true); }
+   if(id == CHARTEVENT_CHART_CHANGE) { WmDraw(false); DashUpdate(false); }   // throttled: scrolling/zooming fires this a lot
   }
 
 //+------------------------------------------------------------------+
@@ -301,6 +326,7 @@ void UpdateDay()
                g_closedToday += HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + HistoryDealGetDouble(d, DEAL_COMMISSION);
            }
       g_dayStartEq = AccountInfoDouble(ACCOUNT_BALANCE) - g_closedToday;   // balance at the start of the day
+      g_openLossStart = MathMin(0.0, OpenPL());                            // open loss carried in from yesterday
       g_dayBlocked = GlobalVariableCheck(g_gvDayBlk) && (int)GlobalVariableGet(g_gvDayBlk) == key;
      }
   }
@@ -318,9 +344,26 @@ double OpenPL()
 //+------------------------------------------------------------------+
 //| Returns false when trading must stop (positions are flattened)    |
 //+------------------------------------------------------------------+
+// while halted or paused, keep trying (every 10 s) to close anything still open,
+// e.g. when the first attempt hit a closed market or a rejected request
+void RetryFlatten(string why)
+  {
+   if(CountPositions() == 0 || TimeCurrent() - g_lastFlatTry < 10) return;
+   g_lastFlatTry = TimeCurrent();
+   CloseAll(why);
+  }
+
+// close everything late on Friday when the weekend-flatten option is on
+void WeekendFlat()
+  {
+   if(!InpWeekendFlat || CountPositions() == 0) return;
+   MqlDateTime t; TimeToStruct(TimeCurrent(), t);
+   if(t.day_of_week == 5 && t.hour >= InpWeekendFlatHour) RetryFlatten("weekend");
+  }
+
 bool RiskGuards()
   {
-   if(GlobalVariableCheck(g_gvHalt) && GlobalVariableGet(g_gvHalt) > 0.5) return false;
+   if(GlobalVariableCheck(g_gvHalt) && GlobalVariableGet(g_gvHalt) > 0.5) { RetryFlatten("maxDD retry"); return false; }
 
    double eq   = AccountInfoDouble(ACCOUNT_EQUITY);
    if(eq <= 0.0) return false;                     // empty account: nothing to trade, never a drawdown halt
@@ -334,10 +377,11 @@ bool RiskGuards()
       GlobalVariableSet(g_gvHalt, 1.0);
       return false;
      }
-   if(g_dayBlocked) return false;
-   // daily loss = trades closed today + open trades' current P/L. A winning trade that gives back
-   // some of yesterday's open profit is NOT counted as a loss (it is still in profit).
-   double dayLoss = g_closedToday + OpenPL();
+   if(g_dayBlocked) { RetryFlatten("dailyDD retry"); return false; }
+   // daily loss counts only what was lost TODAY:
+   //  - trades closed today, minus the open loss they already carried at the start of the day
+   //  - plus any NEW open loss (open profit given back while still in profit is not a loss)
+   double dayLoss = g_closedToday + MathMin(0.0, OpenPL()) - g_openLossStart;
    if(InpDailyLossPct > 0.0 && g_dayStartEq > 0.0 && dayLoss <= -g_dayStartEq * InpDailyLossPct / 100.0)
      {
       PrintFormat("DAILY LOSS limit hit: %.2f today on a day-start balance of %.2f -> closing all, paused until next day", dayLoss, g_dayStartEq);
@@ -417,19 +461,26 @@ bool CanTradeNow()
      }
    long mode = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE);
    if(mode == SYMBOL_TRADE_MODE_DISABLED || mode == SYMBOL_TRADE_MODE_CLOSEONLY) return false;
-   if(InpMaxSpreadPts > 0 && SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) > InpMaxSpreadPts) return false;
+   if(InpMaxSpreadPts > 0 && SpreadCents() > InpMaxSpreadPts) return false;
    return true;
   }
 
+// spread in cents of price (broker-independent: 2- or 3-digit gold quotes give the same number)
+double SpreadCents() { return (SymbolInfoDouble(_Symbol, SYMBOL_ASK) - SymbolInfoDouble(_Symbol, SYMBOL_BID)) / 0.01; }
+
 //+------------------------------------------------------------------+
 //| Fresh Donchian breakout in regime direction (closed bars only)    |
+//| If a temporary condition (spread, trading disabled, news) blocks  |
+//| the entry, g_entryRetry makes OnTick try again within the bar.    |
 //+------------------------------------------------------------------+
 void CheckEntry(double atr, int regime)
   {
+   g_entryRetry = false;
    if(regime == 0) return;
    // direction limits are applied through upOk / dnOk below (regime 2 = both directions allowed)
    if(g_tradesToday >= InpMaxTradesPerDay) return;
-   if(!EntryWindowOpen() || !CanTradeNow()) return;
+   if(!EntryWindowOpen()) return;
+   if(!CanTradeNow()) { g_entryRetry = true; return; }
    if(InpMinATRPoints > 0 && atr < InpMinATRPoints * _Point) return;
 
    double c1 = iClose(_Symbol, InpSignalTF, 1);
@@ -460,7 +511,8 @@ void CheckEntry(double atr, int regime)
    string newsName;
    if(NewsBlocked(newsName))
      {
-      PrintFormat("%s signal skipped: inside news window (%s)", longSig ? "BUY" : "SELL", newsName);
+      PrintFormat("%s signal waiting: inside news window (%s)", longSig ? "BUY" : "SELL", newsName);
+      g_entryRetry = true;
       return;
      }
 
@@ -653,7 +705,23 @@ double NormPrice(double p)
    return NormalizeDouble(MathRound(p / ts) * ts, _Digits);
   }
 
-string RiskKey(ulong posId) { return StringFormat("GTG_%I64u_%I64u_R", InpMagic, posId); }
+string RiskKey(ulong posId) { return StringFormat("GTG_%I64d_%I64u_%I64u_R", AccountInfoInteger(ACCOUNT_LOGIN), InpMagic, posId); }
+
+// remove per-trade values left behind by positions that no longer exist (e.g. closed while the EA was off)
+void CleanStaleKeys()
+  {
+   string pre = StringFormat("GTG_%I64d_%I64u_", AccountInfoInteger(ACCOUNT_LOGIN), InpMagic);
+   for(int i = GlobalVariablesTotal() - 1; i >= 0; i--)
+     {
+      string n = GlobalVariableName(i);
+      if(StringFind(n, pre) != 0) continue;
+      string rest = StringSubstr(n, StringLen(pre));                 // "<pid>_R" or "<pid>_RM"
+      int us = StringFind(rest, "_");
+      if(us <= 0) continue;
+      ulong pid = (ulong)StringToInteger(StringSubstr(rest, 0, us));
+      if(pid > 0 && !PositionSelectByTicket(pid)) GlobalVariableDel(n);
+     }
+  }
 
 //+------------------------------------------------------------------+
 //| Daily ADX(14) of the last CLOSED daily bar (0 if not ready)       |
@@ -1104,7 +1172,7 @@ void DashUpdate(bool force)
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.23", _Symbol, tfName), C_MUTED, 8);
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.24", _Symbol, tfName), C_MUTED, 8);
    int pillW = 64, pillX = x + D_W - D_PAD - 22 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
@@ -1150,7 +1218,8 @@ void DashUpdate(bool force)
    DRow("mom", x, y, StringFormat("%dD change", InpMomentumDays), d1n > 0 ? StringFormat("%+.1f%%", pM) : "-", pM >= 0 ? C_GREEN : C_RED); y += D_ROW;
    DRow("adx", x, y, "ADX", g_dashAdx > 0 ? StringFormat("%.0f", g_dashAdx) : "-",
         (InpMinDailyADX > 0 && g_dashAdx < InpMinDailyADX) ? C_AMBER : C_TEXT);        y += D_ROW;
-   DRow("spr", x, y, "Spread", StringFormat("%d", (int)spr), (InpMaxSpreadPts > 0 && spr > InpMaxSpreadPts) ? C_RED : C_TEXT); y += D_ROW;
+   double sprC = SpreadCents();
+   DRow("spr", x, y, "Spread", StringFormat("%.0f c", sprC), (InpMaxSpreadPts > 0 && sprC > InpMaxSpreadPts) ? C_RED : C_TEXT); y += D_ROW;
    DRow("ses", x, y, "Session", ses, sesC);                                            y += D_ROW + 4;
 
    //--- POSITION  (24 + 4 rows + 6 = 106)

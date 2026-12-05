@@ -14,7 +14,7 @@ function Get-LabBase {
     InpRegimeMA=200; InpMomentumDays=50
     InpDonchian=20; InpATRPeriod=14; InpMinATRPoints=0
     InpSLATR=2.5; InpTrailATR=4.0; InpBreakevenR=1.0; InpTPR=0.0; InpExitOnRegimeFlip="true"; InpMaxHoldBars=600
-    InpMaxSpreadPts=60; InpStartHour=1; InpEndHour=22; InpFridayFilter="true"; InpFridayCutHour=19; InpSlippagePts=30
+    InpMaxSpreadPts=60; InpStartHour=1; InpEndHour=22; InpFridayFilter="true"; InpFridayCutHour=19; InpWeekendFlat="false"; InpWeekendFlatHour=21; InpSlippagePts=30; InpResetHalt="false"
     InpNewsFilter="true"; InpNewsBefore=30; InpNewsAfter=30; InpNewsCurrency="USD"
     InpShowPanel="false"; InpPanelX=12; InpPanelY=28
     InpLabLog="true"; InpLabTag="base"
@@ -47,7 +47,7 @@ function Get-ProdBase {
     InpRegimeMA=200; InpMomentumDays=50; InpMinDailyADX=23
     InpDonchian=20; InpATRPeriod=14; InpMinATRPoints=0; InpMaxRangeATR=3.3
     InpSLATR=2.5; InpTrailATR=4.0; InpBreakevenR=0.5; InpLockGapR=1.5; InpPullbackBars=0; InpTPR=0.0; InpExitOnRegimeFlip="true"; InpMaxHoldBars=600
-    InpMaxSpreadPts=60; InpStartHour=1; InpEndHour=22; InpFridayFilter="true"; InpFridayCutHour=19; InpSlippagePts=30
+    InpMaxSpreadPts=60; InpStartHour=1; InpEndHour=22; InpFridayFilter="true"; InpFridayCutHour=19; InpWeekendFlat="false"; InpWeekendFlatHour=21; InpSlippagePts=30; InpResetHalt="false"
     InpNewsFilter="true"; InpNewsBefore=30; InpNewsAfter=30; InpNewsCurrency="USD"
     InpShowPanel="false"; InpPanelX=12; InpPanelY=28; InpChartColors="false"; InpWatermark="false"
   }

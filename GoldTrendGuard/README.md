@@ -31,6 +31,45 @@ The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA
 
 **Expect a win rate of about 50%, and about 1 trade in 5 closing near breakeven. Don't expect an 80–90% win rate.**
 
+## v1.24 (5 Dec 2026): third review fixes
+**Bugs fixed:**
+- **Halt retry:** after a max-drawdown or daily-loss breach, the EA keeps trying every 10 s to close anything still open. Before, a failed close (market closed, request rejected) left the position unmanaged.
+- **Daily loss counts only today:**
+  - Trades closed today count, minus the open loss they already carried at the day start.
+  - Any new open loss counts.
+  - A loss carried in from yesterday no longer eats today's 2% budget.
+  - Open profit given back while a trade is still in profit is still not counted (v1.21 behaviour).
+- **Entry retry:** if spread, news or trading-disabled blocks a breakout on the first tick of the bar, the EA retries every 5 s for the rest of that bar instead of dropping the signal.
+
+**Broker and usability:**
+- **Spread and slippage in cents:** `Max Spread` and `Max Slippage` are now in cents of price, so 2- and 3-digit gold brokers behave the same. The dashboard shows the spread in cents.
+- **Friday inputs:** `Friday Entry Cutoff Hour` is renamed, since it only stops new entries. The new `Close Trades Before Weekend` option (off by default) closes everything at `Friday Close Hour`. Tested: +$11,543 instead of +$15,904, so it costs money and stays off.
+- **Halt reset:** `Reset Drawdown Halt On Start` (off by default) clears a halt from the inputs window, with no F3 global-variable editing.
+
+**Housekeeping:**
+- Per-trade stored values are now keyed by account.
+- Leftovers from trades closed while the EA was off are cleaned up at start.
+- Chart scroll and zoom no longer force a full dashboard redraw.
+- The header comment is rewritten.
+
+**Results** (2015–2026, 1-minute data, $10k, 1% risk, 25% halt):
+
+| Version / direction | Net | PF | Max DD | Trades |
+|---|---|---|---|---|
+| v1.23 | +$14,752 | 1.43 | 18.1% | 664 |
+| **v1.24** | **+$15,904** | **1.46** | **18.1%** | 665 |
+| v1.24 longs only | +$9,255 | 1.44 | 15.5% | 454 |
+| v1.24 shorts only | +$3,009 | 1.33 | 19.5% | 211 |
+
+Both directions are profitable on their own, so the result is not just long bias from the gold bull market. Longs do carry most of the profit.
+
+**Real ticks** (Jun 2023 – Nov 2026):
+- Retry on: +$8,126, PF 1.98, DD 10.1%
+- Retry off: +$8,321, PF 2.08, DD 8.8%
+- v1.23: +$9,186, PF 2.20, DD 8.7%
+
+Real-tick runs use random execution delay, so identical settings vary by roughly $500–1,000 between runs. These gaps are within that noise. The retry stays on (input `Retry Blocked Entry Within Bar`) because it is a correctness fix and helps on the 12-year test.
+
 ## v1.23 (4 Dec 2026)
 - First run on an account now starts the balance-operation record immediately, so a withdrawal during a crash before the first clean shutdown is still caught.
 
