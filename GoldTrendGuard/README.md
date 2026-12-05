@@ -31,6 +31,33 @@ The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA
 
 **Expect a win rate of about 50%, and about 1 trade in 5 closing near breakeven. Don't expect an 80–90% win rate.**
 
+## v1.25 (5 Dec 2026): unused inputs and code removed
+Removed (each was switched off by default or tested worse):
+- **Timeframe:** fixed to H1, the only timeframe tested.
+- **Order Comment:** fixed to "GTG".
+- **Min ATR:** never used.
+- **Max Range Width:** cut trading to about 22 trades a year.
+- **Pullback Wait and all its code:** lost money on real ticks.
+- **Take Profit:** fixed targets hurt this trend follower.
+- **Close Trades Before Weekend and its hour:** cost about $4,400 over 2015–2026.
+- **The entry-retry switch:** the retry is always on now.
+- **The hourly breakeven check:** a duplicate of the every-tick one.
+
+Regression (2015–2026, 1-minute data, $10k, 1% risk): **+$15,868, PF 1.46, DD 18.1%, 665 trades**, vs v1.24's +$15,904 with the same trades. The $36 gap comes from removing the duplicate breakeven check.
+
+**Remaining inputs:**
+
+| Group | Inputs |
+|---|---|
+| General | Magic Number, Trade Direction |
+| Risk | Risk Per Trade, Max Lot Size, Max Margin Use, Daily Loss Limit, Max Drawdown, Max Trades Per Day |
+| Trend Filter | SMA Period, Momentum Period, Min Daily ADX |
+| Entry | Breakout Period, ATR Period |
+| Exit | Stop Loss (ATR), Trailing Stop (ATR), Breakeven (R), Profit Lock Gap (R), Exit On Trend Reversal, Max Hold |
+| Filters | Max Spread, Start/End Hour, Friday Filter, Friday Entry Cutoff Hour, Max Slippage, Reset Drawdown Halt |
+| News | News Filter, Minutes Before/After, Currency |
+| Dashboard | Show Dashboard, Position X/Y, Green/Red Candles, Show Watermark |
+
 ## v1.24 (5 Dec 2026): third review fixes
 **Bugs fixed:**
 - **Halt retry:** after a max-drawdown or daily-loss breach, the EA keeps trying every 10 s to close anything still open. Before, a failed close (market closed, request rejected) left the position unmanaged.
