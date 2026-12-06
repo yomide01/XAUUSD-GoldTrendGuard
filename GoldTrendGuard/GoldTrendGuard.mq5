@@ -14,11 +14,11 @@
 //|   - Risk: fixed % of equity per trade, one position at a time     |
 //|   - Circuit breakers: daily loss limit (today's losses only),     |
 //|     max drawdown from peak (retries closing until flat),          |
-//|     spread / hours / Friday filters, optional weekend flatten     |
+//|     spread / hours / Friday filters, high-impact news filter      |
 //|   - NO grid, NO martingale, NO averaging down. Every trade has SL |
 //+------------------------------------------------------------------+
 #property copyright   "GoldTrendGuard"
-#property version     "1.25"
+#property version     "1.26"
 #property description "XAUUSD trend follower: daily bias + ADX filter, H1 Donchian breakout, ATR stop, breakeven + profit lock, hard risk limits. No grid/martingale."
 
 #include <Trade\Trade.mqh>
@@ -34,6 +34,7 @@ enum ENUM_DIR_MODE
 
 #define SIGNAL_TF      PERIOD_H1   // tested and validated on H1 only
 #define ORDER_COMMENT  "GTG"
+#define GTG_VERSION    "1.26"
 
 //--- inputs (variable names unchanged so existing .set files keep working)
 input group "General"
@@ -106,6 +107,11 @@ bool           g_entryRetry    = false;   // entry blocked by a temporary condit
 datetime       g_lastRetry     = 0;
 datetime       g_lastFlatTry   = 0;
 string         g_gvPeak, g_gvHalt;
+string         g_gvOls, g_gvOlsK;         // today's carried-in open loss and its day key (survive restarts)
+datetime       g_dayStart      = 0;       // 00:00 server time of the current day
+bool           g_startupDone   = false;   // start-up housekeeping done on the first connected tick
+bool           g_newsLogged    = false;   // "signal waiting: news" printed once per bar
+datetime       g_modFailAt     = 0;       // last failed stop modification (throttles retries)
 
 //--- dashboard state
 const string   DP = "GTG_D_";
@@ -123,7 +129,9 @@ long           g_chartFg       = 0;
 datetime       g_newsTimes[];
 string         g_newsNames[];
 datetime       g_newsLoaded    = 0;
+datetime       g_newsGoodAt    = 0;       // last successful calendar load
 bool           g_newsOk        = false;
+bool           g_newsWarned    = false;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -132,8 +140,27 @@ int OnInit()
      { Print("RiskPct must be in (0,5]"); return INIT_PARAMETERS_INCORRECT; }
    if(InpDonchian < 2 || InpATRPeriod < 2 || InpSLATR <= 0.0)
      { Print("Invalid entry/exit parameters"); return INIT_PARAMETERS_INCORRECT; }
-   if(InpStartHour < 0 || InpStartHour > 23 || InpEndHour < 0 || InpEndHour > 24)
-     { Print("Invalid hour parameters"); return INIT_PARAMETERS_INCORRECT; }
+   if(InpStartHour < 0 || InpStartHour > 23 || InpEndHour < 0 || InpEndHour > 24 || InpStartHour == InpEndHour)
+     { Print("Invalid hour parameters (Start 0-23, End 0-24, Start must differ from End; 0/24 = all day)"); return INIT_PARAMETERS_INCORRECT; }
+   if(InpFridayCutHour < 0 || InpFridayCutHour > 24)
+     { Print("Friday Entry Cutoff Hour must be 0-24"); return INIT_PARAMETERS_INCORRECT; }
+   if(InpMaxLot <= 0.0 || InpMaxMarginUse <= 0.0 || InpMaxMarginUse > 100.0)
+     { Print("Max Lot must be > 0 and Max Margin Use in (0,100]"); return INIT_PARAMETERS_INCORRECT; }
+   if(InpDailyLossPct < 0.0 || InpMaxDDPct < 0.0 || InpMaxDDPct >= 100.0 || InpMaxTradesPerDay < 1)
+     { Print("Daily Loss >= 0, Max Drawdown in [0,100), Max Trades Per Day >= 1"); return INIT_PARAMETERS_INCORRECT; }
+   if(InpRegimeMA < 0 || InpMomentumDays < 0 || InpMinDailyADX < 0.0 || InpMaxHoldBars < 0)
+     { Print("Trend filter / hold inputs must not be negative (0 = off)"); return INIT_PARAMETERS_INCORRECT; }
+   if(InpTrailATR < 0.0 || InpBreakevenR < 0.0 || InpLockGapR < 0.0)
+     { Print("Trail / breakeven / lock inputs must not be negative (0 = off)"); return INIT_PARAMETERS_INCORRECT; }
+   if(InpMaxSpreadPts < 0 || InpSlippagePts < 0 || InpNewsBefore < 0 || InpNewsAfter < 0)
+     { Print("Spread / slippage / news minutes must not be negative"); return INIT_PARAMETERS_INCORRECT; }
+
+   //--- an input change re-runs OnInit WITHOUT resetting globals: start from a clean state
+   g_lastBar = 0; g_entryRetry = false; g_lastRetry = 0; g_lastFlatTry = 0; g_dayBlocked = false;
+   g_newsLoaded = 0; g_newsGoodAt = 0; g_newsOk = false; g_newsWarned = false; g_newsLogged = false;
+   ArrayResize(g_newsTimes, 0); ArrayResize(g_newsNames, 0);
+   g_startupDone = false; g_modFailAt = 0;
+   g_dashAtr = 0.0; g_dashRegime = 0; g_dashAdx = 0.0;
 
    string s = _Symbol; StringToUpper(s);
    if(StringFind(s, "XAU") < 0 && StringFind(s, "GOLD") < 0)
@@ -161,21 +188,17 @@ int OnInit()
    g_gvPeak = StringFormat("GTG_%I64d_%s_%I64u_peak", login, _Symbol, InpMagic);
    g_gvHalt = StringFormat("GTG_%I64d_%s_%I64u_halt", login, _Symbol, InpMagic);
    g_gvDayBlk = StringFormat("GTG_%I64d_%s_%I64u_dayblk", login, _Symbol, InpMagic);
-   if(MQLInfoInteger(MQL_TESTER)) GlobalVariableDel(g_gvDayBlk);
-   g_dayKey = -1;                    // force today's numbers to be rebuilt from history
    g_gvBalChk = StringFormat("GTG_%I64d_%s_%I64u_balchk", login, _Symbol, InpMagic);
-   if(MQLInfoInteger(MQL_TESTER)) { GlobalVariableDel(g_gvPeak); GlobalVariableDel(g_gvHalt); GlobalVariableDel(g_gvBalChk); }
-   if(!GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
-   if(InpResetHalt && !MQLInfoInteger(MQL_TESTER))
+   g_gvOls    = StringFormat("GTG_%I64d_%s_%I64u_ols", login, _Symbol, InpMagic);
+   g_gvOlsK   = StringFormat("GTG_%I64d_%s_%I64u_olsk", login, _Symbol, InpMagic);
+   if(MQLInfoInteger(MQL_TESTER))
      {
-      GlobalVariableDel(g_gvHalt); GlobalVariableDel(g_gvDayBlk);
-      GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
-      Print("Drawdown halt reset by input: peak set to current equity. Set 'Reset Drawdown Halt On Start' back to false.");
+      GlobalVariableDel(g_gvPeak); GlobalVariableDel(g_gvHalt); GlobalVariableDel(g_gvDayBlk);
+      GlobalVariableDel(g_gvBalChk); GlobalVariableDel(g_gvOls); GlobalVariableDel(g_gvOlsK);
      }
-   CatchUpBalanceOps();              // deposits / withdrawals made while the EA was not running
-   CleanStaleKeys();
-   if(!MQLInfoInteger(MQL_TESTER) && !GlobalVariableCheck(g_gvBalChk))
-      GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());   // first run: start the record now, not at shutdown
+   g_dayKey = -1;                    // force today's numbers to be rebuilt from history
+   // peak / halt reset / offline balance operations / stale keys are handled in Startup() on the first
+   // connected tick: at terminal start-up the account, positions and history are not synced yet
 
    //--- log symbol economics so tick-value anomalies are visible
    double p1 = 0.0, ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
@@ -203,18 +226,50 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
   {
-   if(g_hATR != INVALID_HANDLE) IndicatorRelease(g_hATR);
-   if(g_hMA  != INVALID_HANDLE) IndicatorRelease(g_hMA);
-   if(g_hADXD1 != INVALID_HANDLE) IndicatorRelease(g_hADXD1);
+   if(g_hATR != INVALID_HANDLE)   { IndicatorRelease(g_hATR);   g_hATR   = INVALID_HANDLE; }
+   if(g_hMA  != INVALID_HANDLE)   { IndicatorRelease(g_hMA);    g_hMA    = INVALID_HANDLE; }
+   if(g_hADXD1 != INVALID_HANDLE) { IndicatorRelease(g_hADXD1); g_hADXD1 = INVALID_HANDLE; }
    EventKillTimer();
    if(g_chartOn) { DashDestroy(); WmDestroy(); ChartStyleRestore(); ChartSetInteger(0, CHART_FOREGROUND, g_chartFg); }
-   if(!MQLInfoInteger(MQL_TESTER)) GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());   // balance ops after this are caught next start
+   // balance ops after this are caught next start (only once start-up ran: otherwise offline ops would be skipped)
+   if(!MQLInfoInteger(MQL_TESTER) && g_startupDone) GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());
+   if(!MQLInfoInteger(MQL_TESTER)) GlobalVariablesFlush();
    Comment("");
+  }
+
+//+------------------------------------------------------------------+
+//| One-time housekeeping on the first tick with a live connection    |
+//+------------------------------------------------------------------+
+void Startup()
+  {
+   g_startupDone = true;
+   bool tester = (bool)MQLInfoInteger(MQL_TESTER);
+   if(!GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
+   CatchUpBalanceOps();              // deposits / withdrawals made while the EA was not running (BEFORE a reset)
+   if(InpResetHalt && !tester)
+     {
+      GlobalVariableDel(g_gvHalt); GlobalVariableDel(g_gvDayBlk);
+      GlobalVariableSet(g_gvPeak, AccountInfoDouble(ACCOUNT_EQUITY));
+      g_dayBlocked = false;
+      Print("Drawdown halt reset by input: peak set to current equity. Set 'Reset Drawdown Halt On Start' back to false.");
+     }
+   if(!tester)
+     {
+      CleanStaleKeys();
+      if(!GlobalVariableCheck(g_gvBalChk))
+         GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());   // first run: start the record now, not at shutdown
+      GlobalVariablesFlush();
+     }
   }
 
 //+------------------------------------------------------------------+
 void OnTick()
   {
+   if(!g_startupDone)
+     {
+      if(!MQLInfoInteger(MQL_TESTER) && !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
+      Startup();
+     }
    UpdateDay();
    bool guardsOk = RiskGuards();
    DashUpdate(false);
@@ -225,19 +280,26 @@ void OnTick()
    if(bar == 0) return;
    if(bar == g_lastBar)
      {
-      // a signal blocked by spread / news earlier in this bar is retried every 5 seconds
+      // a signal blocked by spread / news / data earlier in this bar is retried every 5 seconds
       if(g_entryRetry && CountPositions() == 0 && TimeCurrent() - g_lastRetry >= 5)
         { g_lastRetry = TimeCurrent(); CheckEntry(g_dashAtr, g_dashRegime); }
       return;
      }
-   g_lastBar = bar;
-   g_entryRetry = false;
 
    if(Bars(_Symbol, SIGNAL_TF) < InpDonchian + InpATRPeriod + 5) return;
 
-   double atr = Atr(1);
-   if(atr <= 0.0) return;
-   int regime = Regime();          // +1 bull, -1 bear, 0 neutral/unknown
+   // indicator / daily data not ready on the first tick of a bar (common right after a start or a
+   // data gap): keep trying for up to 60 s instead of silently losing the whole hour
+   bool   late   = (TimeCurrent() - bar >= 60);
+   double atr    = Atr(1);
+   bool   ready  = false;
+   int    regime = Regime(ready);    // +1 bull, -1 bear, 0 neutral/unknown, 2 both allowed
+   if((atr <= 0.0 || !ready) && !late) return;
+   g_lastBar    = bar;
+   g_entryRetry = false;
+   g_newsLogged = false;
+   if(atr <= 0.0) { PrintFormat("ATR not available for bar %s - bar skipped", TimeToString(bar)); return; }
+   if(!ready) regime = 0;
    g_dashAtr = atr; g_dashRegime = regime; g_dashAdx = DailyADX();
 
    ManagePositions(atr, regime);
@@ -259,24 +321,43 @@ void OnTimer() { DashUpdate(true); }
 void OnTradeTransaction(const MqlTradeTransaction &trans, const MqlTradeRequest &request, const MqlTradeResult &result)
   {
    if(trans.type != TRADE_TRANSACTION_DEAL_ADD || !HistoryDealSelect(trans.deal)) return;
-   long dtype = HistoryDealGetInteger(trans.deal, DEAL_TYPE);
-   if(dtype == DEAL_TYPE_BALANCE)
+   long     dtype = HistoryDealGetInteger(trans.deal, DEAL_TYPE);
+   datetime dtime = (datetime)HistoryDealGetInteger(trans.deal, DEAL_TIME);
+   if(IsCashOp(dtype))
      {
-      double amt = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);   // + deposit, - withdrawal
+      if(!g_startupDone) return;      // Startup() -> CatchUpBalanceOps() counts it from the history instead
+      double amt = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);   // + deposit/credit, - withdrawal/credit removal
       if(GlobalVariableCheck(g_gvPeak)) GlobalVariableSet(g_gvPeak, MathMax(0.0, GlobalVariableGet(g_gvPeak) + amt));
-      g_dayStartEq += amt;
-      if(!MQLInfoInteger(MQL_TESTER)) GlobalVariableSet(g_gvBalChk, (double)TimeTradeServer());   // never counted twice
-      PrintFormat("Balance operation %.2f: drawdown and daily baselines adjusted", amt);
+      if(dtype == DEAL_TYPE_BALANCE) g_dayStartEq += amt;            // credit is not part of the balance
+      if(!MQLInfoInteger(MQL_TESTER))
+        {
+         datetime now = TimeTradeServer();
+         GlobalVariableSet(g_gvBalChk, (double)(dtime > now ? dtime : now));   // never counted twice
+         GlobalVariablesFlush();
+        }
+      PrintFormat("Balance/credit operation %.2f: drawdown and daily baselines adjusted", amt);
       return;
      }
    if(HistoryDealGetString(trans.deal, DEAL_SYMBOL) != _Symbol || (ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC) != InpMagic) return;
    long e = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
+   // a deal stamped before today's 00:00 that arrives after the day rollover belongs to yesterday;
+   // one that arrives before UpdateDay() ran is discarded with the rebuild from history
+   if(g_dayKey >= 0 && dtime >= g_dayStart)
+     {
+      if(e == DEAL_ENTRY_IN) g_closedToday += DealCosts(trans.deal);   // entry commission / fee
+      else if(e == DEAL_ENTRY_OUT || e == DEAL_ENTRY_OUT_BY)
+         g_closedToday += HistoryDealGetDouble(trans.deal, DEAL_PROFIT) + HistoryDealGetDouble(trans.deal, DEAL_SWAP) + DealCosts(trans.deal);
+     }
    if(e != DEAL_ENTRY_OUT && e != DEAL_ENTRY_OUT_BY) return;
-   g_closedToday += HistoryDealGetDouble(trans.deal, DEAL_PROFIT) + HistoryDealGetDouble(trans.deal, DEAL_SWAP)
-                  + HistoryDealGetDouble(trans.deal, DEAL_COMMISSION);
    ulong pid = (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID);
    if(!PositionSelectByTicket(pid)) { GlobalVariableDel(RiskKey(pid)); GlobalVariableDel(RiskKey(pid) + "M"); }
   }
+
+// deposits, withdrawals and broker credit/bonus change equity without any trading
+bool IsCashOp(long dtype) { return dtype == DEAL_TYPE_BALANCE || dtype == DEAL_TYPE_CREDIT || dtype == DEAL_TYPE_BONUS; }
+
+// commission + fee of a deal (both are negative when charged)
+double DealCosts(ulong deal) { return HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE); }
 
 // the collapse button is read by polling its pressed state inside DashUpdate, because the
 // Strategy Tester does not deliver chart events to an EA - this handler only speeds it up live
@@ -293,38 +374,66 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 // history so a terminal restart or input change cannot reset the daily limits.
 void UpdateDay()
   {
-   MqlDateTime t; TimeToStruct(TimeCurrent(), t);
+   datetime now = TimeCurrent();
+   MqlDateTime t; TimeToStruct(now, t);
    int key = t.year * 1000 + t.day_of_year;
    if(key != g_dayKey)
      {
       g_dayKey      = key;
+      g_dayStart    = now - (now % 86400);      // computed, not iTime(D1): works even before D1 history is loaded
       g_closedToday = 0.0;
       g_tradesToday = 0;
-      datetime dayStart = iTime(_Symbol, PERIOD_D1, 0);
-      if(dayStart > 0 && HistorySelect(dayStart, TimeCurrent() + 60))
-         for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
+      ulong ids[]; int nIds = 0;
+      if(HistorySelect(g_dayStart, now + 60))
+         for(int i = 0; i < HistoryDealsTotal(); i++)
            {
             ulong d = HistoryDealGetTicket(i);
             if(d == 0 || HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol || (ulong)HistoryDealGetInteger(d, DEAL_MAGIC) != InpMagic) continue;
+            if((datetime)HistoryDealGetInteger(d, DEAL_TIME) < g_dayStart) continue;
             long e = HistoryDealGetInteger(d, DEAL_ENTRY);
-            if(e == DEAL_ENTRY_IN) g_tradesToday++;
+            if(e == DEAL_ENTRY_IN)
+              {
+               g_closedToday += DealCosts(d);
+               // count positions, not deals: a partially filled entry produces several IN deals
+               ulong pid = (ulong)HistoryDealGetInteger(d, DEAL_POSITION_ID);
+               bool seen = false;
+               for(int k = 0; k < nIds && !seen; k++) seen = (ids[k] == pid);
+               if(!seen) { ArrayResize(ids, nIds + 1); ids[nIds++] = pid; g_tradesToday++; }
+              }
             else if(e == DEAL_ENTRY_OUT || e == DEAL_ENTRY_OUT_BY)
-               g_closedToday += HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + HistoryDealGetDouble(d, DEAL_COMMISSION);
+               g_closedToday += HistoryDealGetDouble(d, DEAL_PROFIT) + HistoryDealGetDouble(d, DEAL_SWAP) + DealCosts(d);
            }
       g_dayStartEq = AccountInfoDouble(ACCOUNT_BALANCE) - g_closedToday;   // balance at the start of the day
-      g_openLossStart = MathMin(0.0, OpenPL());                            // open loss carried in from yesterday
+
+      // open loss carried in from yesterday. Saved per day: after a restart the CURRENT open loss
+      // would otherwise be taken as "carried in" and today's earlier loss would be forgotten
+      if(GlobalVariableCheck(g_gvOlsK) && GlobalVariableCheck(g_gvOls) && (int)GlobalVariableGet(g_gvOlsK) == key)
+         g_openLossStart = GlobalVariableGet(g_gvOls);
+      else
+        {
+         g_openLossStart = MathMin(0.0, OpenPL(g_dayStart));   // only positions opened before today
+         GlobalVariableSet(g_gvOls, g_openLossStart);
+         GlobalVariableSet(g_gvOlsK, key);
+        }
       g_dayBlocked = GlobalVariableCheck(g_gvDayBlk) && (int)GlobalVariableGet(g_gvDayBlk) == key;
      }
   }
 
-// open profit/loss of this EA's positions (incl. swap)
-double OpenPL()
+// open profit/loss of this EA's positions (incl. swap); openedBefore > 0 limits it to older positions
+double OpenPL(datetime openedBefore = 0)
   {
    double s = 0.0;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
       if(g_pos.SelectByIndex(i) && g_pos.Symbol() == _Symbol && g_pos.Magic() == InpMagic)
-         s += g_pos.Profit() + g_pos.Swap();
+         if(openedBefore == 0 || g_pos.Time() < openedBefore)
+            s += g_pos.Profit() + g_pos.Swap();
    return s;
+  }
+
+bool TradeAllowed()
+  {
+   if(MQLInfoInteger(MQL_TESTER)) return true;
+   return TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED);
   }
 
 //+------------------------------------------------------------------+
@@ -351,8 +460,10 @@ bool RiskGuards()
    if(InpMaxDDPct > 0.0 && peak > 0.0 && eq <= peak * (1.0 - InpMaxDDPct / 100.0))
      {
       PrintFormat("MAX DRAWDOWN breached: equity %.2f peak %.2f -> closing all & halting", eq, peak);
-      CloseAll("maxDD");
       GlobalVariableSet(g_gvHalt, 1.0);
+      if(!MQLInfoInteger(MQL_TESTER)) GlobalVariablesFlush();   // survive a terminal crash
+      CloseAll("maxDD");
+      g_lastFlatTry = TimeCurrent();
       return false;
      }
    if(g_dayBlocked) { RetryFlatten("dailyDD retry"); return false; }
@@ -363,9 +474,11 @@ bool RiskGuards()
    if(InpDailyLossPct > 0.0 && g_dayStartEq > 0.0 && dayLoss <= -g_dayStartEq * InpDailyLossPct / 100.0)
      {
       PrintFormat("DAILY LOSS limit hit: %.2f today on a day-start balance of %.2f -> closing all, paused until next day", dayLoss, g_dayStartEq);
-      CloseAll("dailyDD");
       g_dayBlocked = true;
       GlobalVariableSet(g_gvDayBlk, g_dayKey);
+      if(!MQLInfoInteger(MQL_TESTER)) GlobalVariablesFlush();
+      CloseAll("dailyDD");
+      g_lastFlatTry = TimeCurrent();
       return false;
      }
    return true;
@@ -383,17 +496,23 @@ double Atr(int shift)
 //+------------------------------------------------------------------+
 //| D1 regime from the last CLOSED daily bar                          |
 //+------------------------------------------------------------------+
-int Regime()
+// ready = false when the daily data or SMA is not available yet (as opposed to a genuinely neutral bias)
+int Regime(bool &ready)
   {
-   double c1 = iClose(_Symbol, PERIOD_D1, 1);
-   if(c1 <= 0.0) return 0;
+   ready = false;
    int bull = 0, bear = 0, used = 0;
+   double c1 = 0.0;
+   if(InpRegimeMA > 0 || InpMomentumDays > 0)
+     {
+      c1 = iClose(_Symbol, PERIOD_D1, 1);
+      if(c1 <= 0.0) return 0;
+     }
 
    if(InpRegimeMA > 0)
      {
       if(BarsCalculated(g_hMA) < InpRegimeMA + 2) return 0;
       double ma[];
-      if(CopyBuffer(g_hMA, 0, 1, 1, ma) != 1) return 0;
+      if(CopyBuffer(g_hMA, 0, 1, 1, ma) != 1 || ma[0] <= 0.0) return 0;
       used++;
       if(c1 > ma[0]) bull++; else if(c1 < ma[0]) bear++;
      }
@@ -404,6 +523,7 @@ int Regime()
       used++;
       if(c1 > cN) bull++; else if(c1 < cN) bear++;
      }
+   ready = true;
    if(used == 0) return 2;          // both filters switched off: longs and shorts allowed
    if(bull == used) return 1;
    if(bear == used) return -1;
@@ -433,10 +553,7 @@ bool EntryWindowOpen()
 //+------------------------------------------------------------------+
 bool CanTradeNow()
   {
-   if(!MQLInfoInteger(MQL_TESTER))
-     {
-      if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED)) return false;
-     }
+   if(!TradeAllowed()) return false;
    long mode = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE);
    if(mode == SYMBOL_TRADE_MODE_DISABLED || mode == SYMBOL_TRADE_MODE_CLOSEONLY) return false;
    if(InpMaxSpreadPts > 0 && SpreadCents() > InpMaxSpreadPts) return false;
@@ -481,16 +598,21 @@ void CheckEntry(double atr, int regime)
    if(InpMinDailyADX > 0.0)
      {
       double adx = DailyADX();
-      if(adx <= 0.0 || adx < InpMinDailyADX) return;
+      if(adx <= 0.0) { g_entryRetry = true; return; }   // daily ADX not ready yet: retry within the bar
+      if(adx < InpMinDailyADX) return;
      }
 
    string newsName;
    if(NewsBlocked(newsName))
      {
-      PrintFormat("%s signal waiting: inside news window (%s)", longSig ? "BUY" : "SELL", newsName);
+      if(!g_newsLogged) PrintFormat("%s signal waiting: inside news window (%s)", longSig ? "BUY" : "SELL", newsName);
+      g_newsLogged = true;
       g_entryRetry = true;
       return;
      }
+
+   // never take the same breakout twice (e.g. stopped out, then the EA restarted within the same bar)
+   if(EnteredSince(iTime(_Symbol, SIGNAL_TF, 0))) return;
 
    ENUM_ORDER_TYPE type = longSig ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
    double price = longSig ? SymbolInfoDouble(_Symbol, SYMBOL_ASK) : SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -509,17 +631,39 @@ void CheckEntry(double atr, int regime)
    if(ok && (rc == TRADE_RETCODE_DONE || rc == TRADE_RETCODE_PLACED || rc == TRADE_RETCODE_DONE_PARTIAL))
      {
       g_tradesToday++;
-      // remember the initial risk distance for breakeven / R logic
+      // remember the initial risk distance (actual fill to stop) for breakeven / R logic
+      double fill  = g_trade.ResultPrice();
+      double risk0 = (fill > 0.0) ? MathAbs(fill - sl) : riskDist;
+      if(risk0 <= 0.0) risk0 = riskDist;
       ulong posId = 0;
       ulong deal = g_trade.ResultDeal();
       if(deal > 0 && HistoryDealSelect(deal)) posId = (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID);
       if(posId == 0) posId = g_trade.ResultOrder();
-      GlobalVariableSet(RiskKey(posId), riskDist);
+      if(posId > 0) GlobalVariableSet(RiskKey(posId), risk0);   // if missing, BreakevenTick rebuilds it from the stop
       PrintFormat("%s %.2f lots @%.2f SL %.2f (ATR %.2f, risk %.2f%%)",
-                  longSig ? "BUY" : "SELL", lots, g_trade.ResultPrice(), sl, atr, InpRiskPct);
+                  longSig ? "BUY" : "SELL", lots, fill, sl, atr, InpRiskPct);
      }
    else
+     {
       PrintFormat("Order failed: retcode %u (%s)", rc, g_trade.ResultRetcodeDescription());
+      // temporary rejections: try again within the bar (TIMEOUT excluded - the order may still have filled)
+      if(rc == TRADE_RETCODE_REQUOTE || rc == TRADE_RETCODE_PRICE_CHANGED || rc == TRADE_RETCODE_PRICE_OFF ||
+         rc == TRADE_RETCODE_CONNECTION || rc == TRADE_RETCODE_TOO_MANY_REQUESTS)
+         g_entryRetry = true;
+     }
+  }
+
+// true if this EA opened a position on this symbol at or after 'from'
+bool EnteredSince(datetime from)
+  {
+   if(from <= 0 || !HistorySelect(from, TimeCurrent() + 60)) return false;
+   for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
+     {
+      ulong d = HistoryDealGetTicket(i);
+      if(d == 0 || HistoryDealGetString(d, DEAL_SYMBOL) != _Symbol || (ulong)HistoryDealGetInteger(d, DEAL_MAGIC) != InpMagic) continue;
+      if(HistoryDealGetInteger(d, DEAL_ENTRY) == DEAL_ENTRY_IN && (datetime)HistoryDealGetInteger(d, DEAL_TIME) >= from) return true;
+     }
+   return false;
   }
 
 //+------------------------------------------------------------------+
@@ -527,6 +671,7 @@ void CheckEntry(double atr, int regime)
 //+------------------------------------------------------------------+
 void ManagePositions(double atr, int regime)
   {
+   if(!TradeAllowed()) return;      // Algo Trading off: every request would just fail
    double minDist = StopsMinDistance();
    for(int i = PositionsTotal() - 1; i >= 0; i--)
      {
@@ -534,8 +679,8 @@ void ManagePositions(double atr, int regime)
       if(g_pos.Symbol() != _Symbol || g_pos.Magic() != InpMagic) continue;
 
       ulong  ticket = g_pos.Ticket();
+      ulong  pid    = g_pos.Identifier();
       bool   isLong = (g_pos.PositionType() == POSITION_TYPE_BUY);
-      double open   = g_pos.PriceOpen();
       double curSL  = g_pos.StopLoss();
       double curTP  = g_pos.TakeProfit();
       double bid    = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -544,7 +689,8 @@ void ManagePositions(double atr, int regime)
       //--- regime flip exit
       if(InpExitOnRegimeFlip && ((isLong && regime == -1) || (!isLong && regime == 1)))
         {
-         if(g_trade.PositionClose(ticket)) { Print("Closed on D1 regime flip #", ticket); GlobalVariableDel(RiskKey(g_pos.Identifier())); }
+         if(g_trade.PositionClose(ticket)) { Print("Closed on D1 regime flip #", ticket); GlobalVariableDel(RiskKey(pid)); GlobalVariableDel(RiskKey(pid) + "M"); }
+         else PrintFormat("Regime-flip close failed #%I64u: %u", ticket, g_trade.ResultRetcode());
          continue;
         }
 
@@ -552,7 +698,8 @@ void ManagePositions(double atr, int regime)
       int barsHeld = iBarShift(_Symbol, SIGNAL_TF, g_pos.Time(), false);
       if(InpMaxHoldBars > 0 && barsHeld >= InpMaxHoldBars)
         {
-         if(g_trade.PositionClose(ticket)) { Print("Closed on max hold time #", ticket); GlobalVariableDel(RiskKey(g_pos.Identifier())); }
+         if(g_trade.PositionClose(ticket)) { Print("Closed on max hold time #", ticket); GlobalVariableDel(RiskKey(pid)); GlobalVariableDel(RiskKey(pid) + "M"); }
+         else PrintFormat("Time-exit close failed #%I64u: %u", ticket, g_trade.ResultRetcode());
          continue;
         }
 
@@ -600,8 +747,8 @@ void CloseAll(string why)
       if(!g_pos.SelectByIndex(i)) continue;
       if(g_pos.Symbol() != _Symbol || g_pos.Magic() != InpMagic) continue;
       ulong id = g_pos.Identifier();
-      if(g_trade.PositionClose(g_pos.Ticket())) GlobalVariableDel(RiskKey(id));
-      else PrintFormat("Close (%s) failed: %u", why, g_trade.ResultRetcode());
+      if(g_trade.PositionClose(g_pos.Ticket())) { GlobalVariableDel(RiskKey(id)); GlobalVariableDel(RiskKey(id) + "M"); }
+      else PrintFormat("Close (%s) failed: %u %s", why, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
      }
   }
 
@@ -626,6 +773,7 @@ double LotsForRisk(ENUM_ORDER_TYPE type, double entry, double sl)
    lots = MathFloor(lots / step + 1e-8) * step;
    lots = MathMin(lots, MathMin(vmax, InpMaxLot));
    if(vlim > 0.0) lots = MathMin(lots, vlim);
+   lots = MathFloor(lots / step + 1e-8) * step;   // caps may not be multiples of the volume step
    if(lots < vmin - 1e-10) return 0.0;      // never force min lot (would exceed risk)
 
    double freeM = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
@@ -693,17 +841,28 @@ double DailyADX()
 //+------------------------------------------------------------------+
 void BreakevenTick()
   {
+   if(InpBreakevenR <= 0.0 && InpLockGapR <= 0.0) return;
+   if(!TradeAllowed()) return;                                     // Algo Trading off: avoid an error per tick
+   if(g_modFailAt > 0 && TimeCurrent() - g_modFailAt < 10) return; // after a rejected change wait 10 s
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID), ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   if(bid <= 0.0 || ask <= 0.0) return;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
      {
       if(!g_pos.SelectByIndex(i)) continue;
       if(g_pos.Symbol() != _Symbol || g_pos.Magic() != InpMagic) continue;
-      string rk = RiskKey(g_pos.Identifier());
-      if(!GlobalVariableCheck(rk)) continue;
-      double risk = GlobalVariableGet(rk);
-      if(risk <= 0.0) continue;
       bool   isLong = (g_pos.PositionType() == POSITION_TYPE_BUY);
       double open   = g_pos.PriceOpen(), cur = g_pos.StopLoss();
+      string rk = RiskKey(g_pos.Identifier());
+      double risk = GlobalVariableCheck(rk) ? GlobalVariableGet(rk) : 0.0;
+      if(risk <= 0.0)
+        {
+         // stored risk lost (GV deleted / expired, or the position id was unknown at entry):
+         // rebuild it from the stop while that stop is still on the losing side of the entry
+         double d = isLong ? open - cur : cur - open;
+         if(cur <= 0.0 || d <= 0.0) continue;
+         risk = d;
+         GlobalVariableSet(rk, risk);
+        }
       double fav    = isLong ? bid - open : open - ask;
 
       //--- best price reached so far (in price distance from entry), kept per position
@@ -735,7 +894,11 @@ void BreakevenTick()
       bool   roomOk  = isLong ? (bid - target >= StopsMinDistance()) : (target - ask >= StopsMinDistance());
       if(!roomOk) continue;
       if(!g_trade.PositionModify(g_pos.Ticket(), target, g_pos.TakeProfit()))
+        {
+         g_modFailAt = TimeCurrent();
          PrintFormat("Stop update failed #%I64u: %u %s", g_pos.Ticket(), g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+        }
+      else g_modFailAt = 0;
      }
   }
 
@@ -754,7 +917,7 @@ void CatchUpBalanceOps()
    for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
      {
       ulong d = HistoryDealGetTicket(i);
-      if(d == 0 || HistoryDealGetInteger(d, DEAL_TYPE) != DEAL_TYPE_BALANCE) continue;
+      if(d == 0 || !IsCashOp(HistoryDealGetInteger(d, DEAL_TYPE))) continue;
       if((datetime)HistoryDealGetInteger(d, DEAL_TIME) <= from) continue;
       sum += HistoryDealGetDouble(d, DEAL_PROFIT);
      }
@@ -784,11 +947,18 @@ void NewsRefresh()
    ResetLastError();
    if(!CalendarValueHistory(vals, now - 86400, now + 7 * 86400, NULL, InpNewsCurrency))
      {
-      if(g_newsOk || ArraySize(g_newsTimes) == 0)
+      // a list loaded in the last 24 h still covers the coming days: keep using it
+      bool keep = (g_newsGoodAt > 0 && now - g_newsGoodAt < 86400);
+      if(!keep && !g_newsWarned)
+        {
          PrintFormat("News filter: calendar unavailable (error %d) - entries are NOT news-filtered", GetLastError());
-      g_newsOk = false;
+         g_newsWarned = true;
+        }
+      g_newsOk = keep;
       return;
      }
+   g_newsWarned = false;
+   g_newsGoodAt = now;
    ArrayResize(g_newsTimes, 0);
    ArrayResize(g_newsNames, 0);
    for(int i = 0; i < ArraySize(vals); i++)
@@ -994,6 +1164,7 @@ void WmDraw(bool force)
 
 string FmtNum(double v, int digits = 2)
   {
+   v = NormalizeDouble(v, digits);                   // so -0.001 prints as 0.00, not -0.00
    string s = DoubleToString(MathAbs(v), digits);
    int dot = StringFind(s, ".");
    string ip = (dot >= 0) ? StringSubstr(s, 0, dot) : s;
@@ -1084,7 +1255,7 @@ void DashUpdate(bool force)
    DRect("hd", x, y0, D_W, 44, C_HEAD, C_LINE);
    DRect("acc", x, y0, 3, 44, C_GOLD, C_GOLD);
    DText("title", x + D_PAD, y0 + 6, "GoldTrendGuard", C_TEXT, 11, "Segoe UI Semibold");
-   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v1.25", _Symbol, tfName), C_MUTED, 8);
+   DText("sub", x + D_PAD, y0 + 25, StringFormat("%s  %s  |  v%s", _Symbol, tfName, GTG_VERSION), C_MUTED, 8);
    int pillW = 64, pillX = x + D_W - D_PAD - 22 - 6 - pillW;
    DRect("pill", pillX, y0 + 12, pillW, 20, sc, sc);
    DText("pillt", pillX + pillW / 2, y0 + 22, st, C'14,17,23', 8, "Segoe UI Semibold", ANCHOR_CENTER);
@@ -1121,10 +1292,10 @@ void DashUpdate(bool force)
    double smaB[]; double sma = (g_hMA != INVALID_HANDLE && CopyBuffer(g_hMA, 0, 1, 1, smaB) == 1) ? smaB[0] : 0.0;
    double pS = (sma > 0 && d1c > 0) ? (d1c / sma - 1.0) * 100.0 : 0.0;
    double pM = (d1n > 0 && d1c > 0) ? (d1c / d1n - 1.0) * 100.0 : 0.0;
-   long   spr = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
    string ses = EntryWindowOpen() ? "OPEN" : "CLOSED";
    color  sesC = EntryWindowOpen() ? C_GREEN : C_MUTED;
    if(newsBlock) { ses = "NEWS"; sesC = C_AMBER; }
+   else if(NewsActive() && !g_newsOk && g_newsLoaded > 0) { ses += " (NO NEWS DATA)"; sesC = C_AMBER; }
    DRow("tr",  x, y, "Bias", bias, bc);                                                y += D_ROW;
    DRow("sma", x, y, StringFormat("vs %dD avg", InpRegimeMA), sma > 0 ? StringFormat("%+.1f%%", pS) : "-", pS >= 0 ? C_GREEN : C_RED); y += D_ROW;
    DRow("mom", x, y, StringFormat("%dD change", InpMomentumDays), d1n > 0 ? StringFormat("%+.1f%%", pM) : "-", pM >= 0 ? C_GREEN : C_RED); y += D_ROW;

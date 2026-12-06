@@ -31,6 +31,38 @@ The research report ([reports/Gold EA strategy research.md](../reports/Gold%20EA
 
 **Expect a win rate of about 50%, and about 1 trade in 5 closing near breakeven. Don't expect an 80–90% win rate.**
 
+## v1.26 (6 Dec 2026): fourth review fixes
+**Restarts and terminal start-up:**
+- **Daily loss after a restart:** the open loss carried in from yesterday is now saved per day. Before, a restart mid-day took the *current* open loss as "carried in", so a loss built up earlier today was forgotten and the 2% limit was effectively widened.
+- **Start-up housekeeping waits for the connection:** the drawdown peak, offline deposit/withdrawal catch-up, halt reset and stale-key cleanup now run on the first connected tick. At terminal start-up the account, positions and history are not synced yet. Before, an open trade's breakeven data could be deleted, and an offline withdrawal could be missed for good.
+- **Halt reset order:** offline balance operations are applied *before* `Reset Drawdown Halt On Start`, so a withdrawal is no longer subtracted twice.
+- **Same breakout never taken twice:** if the EA is restarted within the hour after a trade was opened and stopped out, the same signal is not re-entered.
+- **Input changes** now start from a clean internal state, and released indicator handles are cleared.
+- Halt and daily-pause flags are written to disk immediately, so a terminal crash cannot lose them.
+
+**Signals and data:**
+- **No lost hours:** if ATR or the daily data isn't ready on the first tick of a bar (common after a start or a data gap), the EA keeps trying for up to 60 s. Before, the whole hour was skipped, including trailing and regime-flip exits.
+- **ADX not ready** now retries within the bar instead of dropping the signal.
+- **Temporary order rejections** (requote, price changed, off quotes, connection, too many requests) retry within the bar. Timeouts don't, because the order may have filled.
+
+**Money and bookkeeping:**
+- **Broker credit and bonus** are treated like deposits/withdrawals, so a credit removal can no longer trip the drawdown halt.
+- **Entry commission and fees** are now counted in today's P/L and the daily loss limit.
+- A deal from just before midnight that arrives after the rollover is no longer counted in the new day.
+- Trades per day counts positions, not deals, so a partially filled entry counts once.
+- R (breakeven / lock) is measured from the actual fill price, not the requested price.
+- If a trade's stored risk is missing, it is rebuilt from the stop instead of silently disabling breakeven and the profit lock.
+- Lot size is re-rounded to the volume step after the Max Lot cap.
+
+**Robustness and logging:**
+- With Algo Trading off, the EA no longer sends (and logs) a failing stop change on every tick. After a rejected stop change it waits 10 s.
+- The "signal waiting: news" message is printed once per bar instead of every 5 seconds.
+- If the calendar fails to reload, the last good news list (up to 24 h old) is still used. The dashboard shows **NO NEWS DATA** when there is none.
+- Invalid inputs are rejected at start (Max Lot ≤ 0, Max Drawdown ≥ 100, Start Hour = End Hour, negative values, and so on).
+- Cosmetic: no more "-0.00" on the dashboard; unused variables removed (0 compiler warnings).
+
+Regression (2015–2026, 1-minute data, $10k, 1% risk, 25% halt): **+$15,868.44, PF 1.46, DD 18.1%, 665 trades**. That is identical to v1.25, so the fixes change no backtest trade. They only matter for restarts, connection problems, broker credit and commission, none of which the tester simulates.
+
 ## v1.25 (5 Dec 2026): unused inputs and code removed
 Removed (each was switched off by default or tested worse):
 - **Timeframe:** fixed to H1, the only timeframe tested.

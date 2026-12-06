@@ -1,4 +1,4 @@
-﻿; GoldTrendGuard v1.25 - recommended preset for XAUUSD H1 (Headway)
+; GoldTrendGuard v1.26 - recommended preset for XAUUSD H1 (Headway)
 ; daily ADX >= 23 + tick breakeven 0.75R + profit lock 1.5R behind best price; 1% risk, 25% halt.
 ; Headway-Demo 2015-2026 (1-minute OHLC + random delay, $10k, 1% risk, 25% halt): see README for results.
 ; Not a guarantee of future profit - run on demo first.
